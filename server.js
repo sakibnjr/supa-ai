@@ -353,7 +353,9 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === "POST" && url.pathname === "/api/chat/stream") {
     const controller = new AbortController();
-    req.on("close", () => controller.abort());
+    res.on("close", () => {
+      if (!res.writableEnded) controller.abort();
+    });
 
     try {
       const body = await readJsonBody(req);
@@ -381,6 +383,12 @@ const server = http.createServer(async (req, res) => {
         res.end();
       }
     }
+    return;
+  }
+
+  if (req.method === "GET" && url.pathname === "/favicon.ico") {
+    res.writeHead(204);
+    res.end();
     return;
   }
 
