@@ -237,7 +237,7 @@ function renderMarkdown(text) {
   src = src.replace(
     /!\[([^\]]*)\]\((\/api\/images\/[a-zA-Z0-9._-]+\.png)\)/g,
     (_, alt, url) =>
-      `<div class="gen-image-card"><a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${alt}" loading="lazy" /></a><div class="gen-image-bar"><span>RealVisXL V4.0</span><a class="gen-image-dl" href="${url}" download>Download PNG</a></div></div>`
+      `<div class="gen-image-card"><a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${alt}" loading="lazy" /></a><div class="gen-image-bar"><span>Generated Image</span><a class="gen-image-dl" href="${url}" download>Download PNG</a></div></div>`
   );
   src = src.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
   src = src.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
@@ -539,7 +539,7 @@ function buildMessageElement(msg) {
         if (m && !(msg.content || "").includes(m[1])) {
           const card = document.createElement("div");
           card.className = "gen-image-card";
-          card.innerHTML = `<a href="${m[1]}" target="_blank" rel="noopener"><img src="${m[1]}" alt="Generated image" loading="lazy" /></a><div class="gen-image-bar"><span>RealVisXL V4.0</span><a class="gen-image-dl" href="${m[1]}" download>Download PNG</a></div>`;
+          card.innerHTML = `<a href="${m[1]}" target="_blank" rel="noopener"><img src="${m[1]}" alt="Generated image" loading="lazy" /></a><div class="gen-image-bar"><span>Generated Image</span><a class="gen-image-dl" href="${m[1]}" download>Download PNG</a></div>`;
           body.appendChild(card);
         }
       }

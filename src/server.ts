@@ -22,9 +22,9 @@ const HOST = process.env.HOST || (process.env.PORT ? "0.0.0.0" : "127.0.0.1");
 const DEFAULT_ENDPOINT_URL = (
   process.env.ENDPOINT_URL ||
   process.env.GRADIO_URL ||
-  "https://preferred-never-fotos-further.trycloudflare.com"
+  "https://interactions-instructions-exec-rugby.trycloudflare.com"
 ).replace(/\/+$/, "");
-const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "huihui_ai/qwen3-abliterated:8b";
+const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "huihui_ai/qwen3.6-abliterated:35b";
 const CURRENT_FILE = fileURLToPath(import.meta.url);
 const DIST_PUBLIC_DIR = path.resolve(path.dirname(CURRENT_FILE), "public");
 const PUBLIC_DIR = fs.existsSync(path.join(DIST_PUBLIC_DIR, "index.html"))
@@ -140,7 +140,7 @@ export function createServer(): http.Server {
         defaultEndpoint: DEFAULT_ENDPOINT_URL,
         defaultImageEndpoint: getImageEndpoint(),
         computeUnits: getComputeUnits(),
-        modelName: "Qwen3-8B",
+        modelName: "Qwen3.6-35B",
         ollamaModel: OLLAMA_MODEL,
         backend: "ollama",
         toolCount: AGENT_TOOLS.length,

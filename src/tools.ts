@@ -14,7 +14,7 @@ export const WORKSPACE_DIR = path.resolve(process.cwd(), "agent_workspace");
 export const IMAGES_DIR = path.join(WORKSPACE_DIR, "images");
 
 let activeImageEndpoint = (
-  process.env.IMAGE_ENDPOINT_URL || "https://vacuum-trained-engaged-thompson.trycloudflare.com"
+  process.env.IMAGE_ENDPOINT_URL || "https://expression-glad-extending-threatening.trycloudflare.com"
 ).replace(/\/+$/, "");
 
 let configuredComputeUnits = Number(process.env.COLAB_COMPUTE_UNITS || 0);
@@ -548,6 +548,7 @@ function rHasVal(rows: string[][], ci: number): boolean {
 
 async function runGenerateImage(
   prompt: string,
+  model?: string,
   width?: number,
   height?: number,
   steps?: number
@@ -558,12 +559,16 @@ async function runGenerateImage(
     throw new Error("Image generation server URL is not configured. Set it in Agent Settings.");
   }
 
+  const selectedModel = (model || "flux2-klein").toLowerCase().includes("chroma")
+    ? "chroma"
+    : "flux2-klein";
   const w = Math.min(Math.max(Number(width) || 1024, 512), 1024);
   const h = Math.min(Math.max(Number(height) || 1024, 512), 1024);
-  const numSteps = Math.min(Math.max(Number(steps) || 6, 4), 12);
+  const defaultSteps = selectedModel === "chroma" ? 10 : 4;
+  const numSteps = Math.min(Math.max(Number(steps) || defaultSteps, 4), 20);
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 90000);
+  const timeout = setTimeout(() => controller.abort(), 180000);
   try {
     const res = await fetch(`${activeImageEndpoint}/generate`, {
       method: "POST",
@@ -571,6 +576,7 @@ async function runGenerateImage(
       signal: controller.signal,
       body: JSON.stringify({
         prompt: cleanPrompt,
+        model: selectedModel,
         width: w,
         height: h,
         steps: numSteps,
@@ -582,7 +588,12 @@ async function runGenerateImage(
       throw new Error(`Image server HTTP ${res.status}: ${errText.slice(0, 180)}`);
     }
 
-    const data = (await res.json()) as { image_base64?: string; duration_ms?: number; error?: string };
+    const data = (await res.json()) as {
+      image_base64?: string;
+      duration_ms?: number;
+      model?: string;
+      error?: string;
+    };
     if (data.error) throw new Error(data.error);
     if (!data.image_base64) throw new Error("Image server did not return image_base64");
 
@@ -592,10 +603,11 @@ async function runGenerateImage(
     fs.writeFileSync(fullPath, Buffer.from(data.image_base64, "base64"));
 
     const imageUrl = `/api/images/${filename}`;
-    return `Image generated successfully (${w}x${h}, ${numSteps} steps${data.duration_ms ? `, ${(data.duration_ms / 1000).toFixed(1)}s` : ""}).\nInclude this exact Markdown image in your final response:\n![${cleanPrompt.slice(0, 80)}](${imageUrl})`;
+    const modelLabel = data.model || (selectedModel === "chroma" ? "Chroma1-Flash" : "FLUX.2-klein-4B");
+    return `Image generated successfully with ${modelLabel} (${w}x${h}, ${numSteps} steps${data.duration_ms ? `, ${(data.duration_ms / 1000).toFixed(1)}s` : ""}).\nInclude this exact Markdown image in your final response:\n![${cleanPrompt.slice(0, 80)}](${imageUrl})`;
   } catch (err) {
     if (err instanceof Error && err.name === "AbortError") {
-      throw new Error("Image generation timed out after 90s");
+      throw new Error("Image generation timed out after 180s");
     }
     throw err;
   } finally {
@@ -804,11 +816,12 @@ export const AGENT_TOOLS: ToolDefinition[] = [
     type: "function",
     function: {
       name: "generate_image",
-      description: "Generate a high-resolution 1024x1024 photorealistic image from a text prompt using Colab RealVisXL V4.0 Lightning. Always use this tool when the user asks to generate, create, draw, or render an image, and include the returned Markdown image link in your reply.",
+      description: "Generate a high-resolution 1024x1024 image using either 'flux2-klein' (FLUX.2-klein-4B — best for natural/photorealistic images) or 'chroma' (Chroma1-Flash — best for uncensored, artistic, and stylized images). Always use this tool when the user asks to generate, create, draw, or render an image, and include the returned Markdown image link in your reply.",
       parameters: {
         type: "object",
         properties: {
           prompt: { type: "string", description: "Detailed visual description of the image to generate" },
+          model: { type: "string", description: "Image model to use: 'flux2-klein' (default, natural/photorealistic) or 'chroma' (uncensored/artistic)" },
           width: { type: "number", description: "Image width in pixels (default 1024, max 1024)" },
           height: { type: "number", description: "Image height in pixels (default 1024, max 1024)" },
         },
@@ -940,6 +953,7 @@ export async function executeTool(
       case "generate_image": {
         output = await runGenerateImage(
           String(args.prompt || ""),
+          typeof args.model === "string" ? args.model : undefined,
           typeof args.width === "number" ? args.width : undefined,
           typeof args.height === "number" ? args.height : undefined,
           typeof args.steps === "number" ? args.steps : undefined

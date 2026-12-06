@@ -1,13 +1,13 @@
 # AGENTS.md — Supa AI
 
 ## Overview
-**Supa AI** is a minimal, ChatGPT-style autonomous AI agent web app written in **TypeScript** (native Node 22+, bundled with **esbuild**) and powered by a Google Colab T4 GPU backend running **Ollama (`huihui_ai/qwen3-abliterated:8b`)** and **RealVisXL V4.0 Lightning (1024×1024)** over Cloudflare HTTP/2 tunnels.
+**Supa AI** is a minimal, ChatGPT-style autonomous AI agent web app written in **TypeScript** (native Node 22+, bundled with **esbuild**) and powered by a **Kaggle Dual-GPU (`T4 × 2`, 30 GB VRAM)** backend running **Ollama (`huihui_ai/qwen3.6-abliterated:35b`)** and on-demand dual image generation (**`lodestones/Chroma1-Flash`** for uncensored/artistic + **`black-forest-labs/FLUX.2-klein-4B`** for natural/photorealistic) over Cloudflare HTTP/2 tunnels.
 
 ## Architecture
 ```text
 Browser UI (public/) ──SSE──▶ TypeScript Agent Server (src/ -> dist/server.mjs, Heroku / localhost:3003)
-                                  ├── Ollama Tunnel (11434) ──▶ Qwen3-8B Abliterated (chat + tool calling)
-                                  └── Image/Stats Tunnel (8001) ──▶ RealVisXL V4.0 Lightning + /stats
+                                  ├── Ollama Tunnel (11434) ──▶ Qwen3.6-35B-A3B Abliterated (spans T4 x2)
+                                  └── Image/Stats Tunnel (8001) ──▶ Chroma1-Flash + FLUX.2-klein-4B + /stats
 ```
 
 ## Project Structure
