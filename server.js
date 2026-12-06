@@ -5,7 +5,7 @@ const path = require("path");
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || "127.0.0.1";
 const DEFAULT_GRADIO_URL = (
-  process.env.GRADIO_URL || "https://abb37e41fa753ca696.gradio.live"
+  process.env.GRADIO_URL || "https://3c911dc4220e9a4484.gradio.live"
 ).replace(/\/+$/, "");
 const MODEL_NAME = "huihui-ai/Huihui-Qwen3-8B-abliterated-v2";
 
@@ -61,15 +61,37 @@ function readJsonBody(req) {
 
 function extractThinkingAndReply(text) {
   if (typeof text !== "string") {
-    return { thinking: "", reply: String(text ?? "") };
+    return { thinking: "", reply: String(text ?? ""), isThinking: false };
   }
-  const thinkMatch = text.match(/<think>([\s\S]*?)<\/think>/i);
-  if (thinkMatch) {
-    const thinking = thinkMatch[1].trim();
-    const reply = text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
-    return { thinking, reply };
+
+  const openIdx = text.search(/<think>/i);
+  if (openIdx === -1) {
+    return {
+      thinking: "",
+      reply: text.replace(/<\/think>/gi, "").trim(),
+      isThinking: false,
+    };
   }
-  return { thinking: "", reply: text.trim() };
+
+  const afterOpen = text.slice(openIdx + 7);
+  const closeIdx = afterOpen.search(/<\/think>/i);
+
+  if (closeIdx !== -1) {
+    const thinking = afterOpen.slice(0, closeIdx).trim();
+    const beforeOpen = text.slice(0, openIdx).trim();
+    const afterClose = afterOpen.slice(closeIdx + 8).trim();
+    const reply = [beforeOpen, afterClose].filter(Boolean).join("\n\n").trim();
+    return { thinking, reply, isThinking: false };
+  }
+
+  // Unclosed <think> (still streaming or truncated at token limit)
+  const beforeOpen = text.slice(0, openIdx).trim();
+  const thinking = afterOpen.trim();
+  return {
+    thinking,
+    reply: beforeOpen,
+    isThinking: true,
+  };
 }
 
 function extractTextFromGradioData(parsed) {
@@ -77,13 +99,13 @@ function extractTextFromGradioData(parsed) {
   if (Array.isArray(parsed)) {
     for (let i = parsed.length - 1; i >= 0; i--) {
       const item = parsed[i];
-      if (typeof item === "string" && item.trim()) return item;
+      if (typeof item === "string" && item.length > 0) return item;
       if (item && typeof item === "object") {
         if (typeof item.text === "string") return item.text;
         if (typeof item.content === "string") return item.content;
       }
     }
-    return JSON.stringify(parsed);
+    return "";
   }
   if (parsed && typeof parsed === "object") {
     if (typeof parsed.text === "string") return parsed.text;
@@ -93,95 +115,199 @@ function extractTextFromGradioData(parsed) {
   return String(parsed ?? "");
 }
 
-async function callGradioChat(endpoint, message) {
-  const startedAt = Date.now();
-  let eventId = null;
+async function initGradioEvent(endpoint, message, enableThinking) {
+  // Try Gradio v6 v2 endpoint with enable_thinking first
+  const attempts = [
+    {
+      url: `${endpoint}/gradio_api/call/v2/chat`,
+      body: { message, enable_thinking: Boolean(enableThinking) },
+    },
+    {
+      url: `${endpoint}/gradio_api/call/v2/chat`,
+      body: { message },
+    },
+    {
+      url: `${endpoint}/gradio_api/call/chat`,
+      body: { data: [message, Boolean(enableThinking)] },
+    },
+    {
+      url: `${endpoint}/gradio_api/call/chat`,
+      body: { data: [message] },
+    },
+  ];
 
-  // Try Gradio v6 named v2 endpoint first
-  let initRes = await fetch(`${endpoint}/gradio_api/call/v2/chat`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message }),
-  });
-
-  if (initRes.ok) {
-    const initJson = await initRes.json();
-    eventId = initJson.event_id;
-  } else {
-    // Fallback to Gradio v5 /call/chat format
-    initRes = await fetch(`${endpoint}/gradio_api/call/chat`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ data: [message] }),
-    });
-    if (!initRes.ok) {
-      const errText = await initRes.text().catch(() => "");
-      throw new Error(
-        `Gradio init failed (${initRes.status}): ${errText.slice(0, 200)}`
-      );
+  let lastError = "Gradio init failed";
+  for (const attempt of attempts) {
+    try {
+      const res = await fetch(attempt.url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(attempt.body),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json && json.event_id) {
+          return json.event_id;
+        }
+      } else {
+        const errText = await res.text().catch(() => "");
+        lastError = `HTTP ${res.status}: ${errText.slice(0, 160)}`;
+      }
+    } catch (err) {
+      lastError = err.message;
     }
-    const initJson = await initRes.json();
-    eventId = initJson.event_id;
   }
+  throw new Error(lastError);
+}
 
-  if (!eventId) {
-    throw new Error("Gradio did not return an event_id");
-  }
+async function streamGradioChat(endpoint, message, enableThinking, res, signal) {
+  const startedAt = Date.now();
+  let firstTokenAt = null;
+
+  const eventId = await initGradioEvent(endpoint, message, enableThinking);
 
   const sseRes = await fetch(`${endpoint}/gradio_api/call/chat/${eventId}`, {
     headers: { Accept: "text/event-stream" },
+    signal,
   });
 
-  if (!sseRes.ok) {
+  if (!sseRes.ok || !sseRes.body) {
     const errText = await sseRes.text().catch(() => "");
-    throw new Error(
-      `Gradio stream failed (${sseRes.status}): ${errText.slice(0, 200)}`
-    );
+    throw new Error(`Gradio stream failed (${sseRes.status}): ${errText.slice(0, 200)}`);
   }
 
-  const rawSse = await sseRes.text();
-  const lines = rawSse.split(/\r?\n/);
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-cache, no-transform",
+    Connection: "keep-alive",
+    "X-Accel-Buffering": "no",
+  });
 
+  const sendEvent = (obj) => {
+    if (!res.writableEnded) {
+      res.write(`data: ${JSON.stringify(obj)}\n\n`);
+    }
+  };
+
+  const reader = sseRes.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
   let currentEvent = "";
-  let completeData = null;
-  let errorData = null;
+  let lastRawText = "";
+  let sentDone = false;
 
-  for (const line of lines) {
+  const processLine = (line) => {
     if (line.startsWith("event:")) {
       currentEvent = line.slice(6).trim();
     } else if (line.startsWith("data:")) {
       const payload = line.slice(5).trim();
-      if (currentEvent === "complete") {
-        completeData = payload;
-      } else if (currentEvent === "error") {
-        errorData = payload;
+      if (!payload) return;
+
+      if (currentEvent === "error") {
+        sendEvent({ error: `Gradio error: ${payload}`, done: true });
+        sentDone = true;
+        return;
       }
+
+      if (currentEvent === "generating" || currentEvent === "complete") {
+        let parsed = payload;
+        try {
+          parsed = JSON.parse(payload);
+        } catch {
+          // keep raw string
+        }
+        const rawText = extractTextFromGradioData(parsed);
+        if (rawText) lastRawText = rawText;
+        if (!firstTokenAt && rawText) {
+          firstTokenAt = Date.now();
+        }
+        const { thinking, reply, isThinking } = extractThinkingAndReply(lastRawText);
+        const isDone = currentEvent === "complete";
+        if (isDone) sentDone = true;
+
+        sendEvent({
+          reply,
+          thinking,
+          isThinking: isDone ? false : isThinking,
+          truncatedThinking: isDone && isThinking && !reply,
+          ttftMs: firstTokenAt ? firstTokenAt - startedAt : null,
+          durationMs: Date.now() - startedAt,
+          done: isDone,
+        });
+      }
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop() || "";
+    for (const line of lines) {
+      processLine(line);
     }
   }
 
-  if (errorData) {
-    throw new Error(`Gradio returned an error: ${errorData}`);
+  if (buffer.trim()) {
+    processLine(buffer.trim());
   }
 
-  if (completeData === null) {
-    throw new Error("Gradio stream ended without a complete event");
+  if (!sentDone) {
+    const { thinking, reply, isThinking } = extractThinkingAndReply(lastRawText);
+    sendEvent({
+      reply,
+      thinking,
+      isThinking: false,
+      truncatedThinking: isThinking && !reply,
+      ttftMs: firstTokenAt ? firstTokenAt - startedAt : null,
+      durationMs: Date.now() - startedAt,
+      done: true,
+    });
   }
 
-  let parsed = completeData;
+  if (!res.writableEnded) {
+    res.end();
+  }
+}
+
+async function pingGradio(endpoint) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 7000);
   try {
-    parsed = JSON.parse(completeData);
-  } catch {
-    // keep as raw string
+    // Warm up TLS/TCP if cold, then measure lightweight HEAD RTT
+    const firstStart = Date.now();
+    const r1 = await fetch(`${endpoint}/`, {
+      method: "HEAD",
+      signal: controller.signal,
+    });
+    if (!r1.ok && r1.status >= 500) {
+      return { online: false, endpoint, error: `HTTP ${r1.status}` };
+    }
+    const firstMs = Date.now() - firstStart;
+
+    // Second lightweight ping over keep-alive connection for true RTT
+    const warmStart = Date.now();
+    const r2 = await fetch(`${endpoint}/`, {
+      method: "HEAD",
+      signal: controller.signal,
+    });
+    const warmMs = Date.now() - warmStart;
+
+    return {
+      online: r2.ok || r2.status < 500,
+      endpoint,
+      latencyMs: Math.min(firstMs, warmMs),
+    };
+  } catch (err) {
+    return {
+      online: false,
+      endpoint,
+      error: err.name === "AbortError" ? "Connection timed out" : err.message,
+    };
+  } finally {
+    clearTimeout(timeout);
   }
-
-  const rawText = extractTextFromGradioData(parsed);
-  const { thinking, reply } = extractThinkingAndReply(rawText);
-
-  return {
-    reply,
-    thinking,
-    durationMs: Date.now() - startedAt,
-  };
 }
 
 function serveStatic(reqPath, res) {
@@ -221,52 +347,41 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === "GET" && url.pathname === "/api/health") {
     const endpoint = normalizeEndpoint(url.searchParams.get("endpoint"));
-    const startedAt = Date.now();
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 8000);
-      const r = await fetch(`${endpoint}/gradio_api/info`, {
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
-      if (!r.ok) {
-        return sendJson(res, 200, {
-          online: false,
-          endpoint,
-          error: `HTTP ${r.status}`,
-        });
-      }
-      return sendJson(res, 200, {
-        online: true,
-        endpoint,
-        latencyMs: Date.now() - startedAt,
-      });
-    } catch (err) {
-      return sendJson(res, 200, {
-        online: false,
-        endpoint,
-        error: err.name === "AbortError" ? "Connection timed out" : err.message,
-      });
-    }
+    const result = await pingGradio(endpoint);
+    return sendJson(res, 200, result);
   }
 
-  if (req.method === "POST" && url.pathname === "/api/chat") {
+  if (req.method === "POST" && url.pathname === "/api/chat/stream") {
+    const controller = new AbortController();
+    req.on("close", () => controller.abort());
+
     try {
       const body = await readJsonBody(req);
       const message = typeof body.message === "string" ? body.message.trim() : "";
       const endpoint = normalizeEndpoint(body.endpoint);
+      const enableThinking = Boolean(body.enableThinking);
 
       if (!message) {
         return sendJson(res, 400, { error: "Message is required" });
       }
 
-      const result = await callGradioChat(endpoint, message);
-      return sendJson(res, 200, result);
+      await streamGradioChat(endpoint, message, enableThinking, res, controller.signal);
     } catch (err) {
-      return sendJson(res, 502, {
-        error: err.message || "Failed to contact Colab Gradio server",
-      });
+      if (err.name === "AbortError") {
+        if (!res.writableEnded) res.end();
+        return;
+      }
+      if (!res.headersSent) {
+        return sendJson(res, 502, {
+          error: err.message || "Failed to contact Colab Gradio server",
+        });
+      }
+      if (!res.writableEnded) {
+        res.write(`data: ${JSON.stringify({ error: err.message, done: true })}\n\n`);
+        res.end();
+      }
     }
+    return;
   }
 
   if (req.method === "GET") {

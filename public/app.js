@@ -1,5 +1,6 @@
 const STORAGE_CHATS_KEY = "supa_ai_chats_v1";
 const STORAGE_ENDPOINT_KEY = "supa_ai_endpoint_v1";
+const STORAGE_THINK_KEY = "supa_ai_think_mode_v1";
 
 const STARTERS = [
   {
@@ -29,6 +30,7 @@ const state = {
   activeChatId: null,
   endpoint: "",
   modelName: "Qwen3-8B Abliterated",
+  enableThinking: false,
   isGenerating: false,
   abortController: null,
 };
@@ -43,8 +45,11 @@ const clearChatBtn = document.getElementById("clearChatBtn");
 const refreshHealthBtn = document.getElementById("refreshHealthBtn");
 const statusDot = document.getElementById("statusDot");
 const statusText = document.getElementById("statusText");
+const latencyBadge = document.getElementById("latencyBadge");
 const statusMeta = document.getElementById("statusMeta");
 const modelNameLabel = document.getElementById("modelNameLabel");
+const modeFastBtn = document.getElementById("modeFastBtn");
+const modeThinkBtn = document.getElementById("modeThinkBtn");
 const messagesViewport = document.getElementById("messagesViewport");
 const messagesContainer = document.getElementById("messagesContainer");
 const chatForm = document.getElementById("chatForm");
@@ -74,6 +79,34 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
+function sanitizeThinkTags(msg) {
+  // Clean up any legacy or unclosed <think> tags stored in message content
+  if (typeof msg.content !== "string") return msg;
+  const openIdx = msg.content.search(/<think>/i);
+  if (openIdx === -1) {
+    return { ...msg, content: msg.content.replace(/<\/think>/gi, "").trim() };
+  }
+  const afterOpen = msg.content.slice(openIdx + 7);
+  const closeIdx = afterOpen.search(/<\/think>/i);
+  if (closeIdx !== -1) {
+    const extracted = afterOpen.slice(0, closeIdx).trim();
+    const reply = [msg.content.slice(0, openIdx).trim(), afterOpen.slice(closeIdx + 8).trim()]
+      .filter(Boolean)
+      .join("\n\n");
+    return {
+      ...msg,
+      thinking: msg.thinking || extracted,
+      content: reply,
+    };
+  }
+  return {
+    ...msg,
+    thinking: msg.thinking || afterOpen.trim(),
+    content: msg.content.slice(0, openIdx).trim(),
+    truncatedThinking: !msg.streaming,
+  };
+}
+
 function renderMarkdown(text) {
   const codeBlocks = [];
   let src = String(text || "").replace(/```([\w-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
@@ -83,10 +116,7 @@ function renderMarkdown(text) {
   });
 
   src = escapeHtml(src);
-
-  // Inline code
   src = src.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
-  // Bold & italic
   src = src.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   src = src.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
 
@@ -243,9 +273,9 @@ function renderMessages() {
     const welcome = document.createElement("div");
     welcome.className = "welcome";
     welcome.innerHTML = `
-      <span class="welcome-badge">Localhost Studio · Connected to Google Colab</span>
+      <span class="welcome-badge">Localhost Studio · Live Streaming · Colab T4</span>
       <h1>What can Supa AI help you with?</h1>
-      <p>Powered by <strong>Qwen3-8B Abliterated</strong> running in 4-bit on your Colab T4 GPU.</p>
+      <p>Powered by <strong>Qwen3-8B Abliterated</strong> in 4-bit on Google Colab. Switch between <strong>Fast</strong> and <strong>Think</strong> modes anytime.</p>
       <div class="starter-grid"></div>
     `;
     const grid = welcome.querySelector(".starter-grid");
@@ -265,7 +295,8 @@ function renderMessages() {
     return;
   }
 
-  for (const msg of chat.messages) {
+  for (const rawMsg of chat.messages) {
+    const msg = rawMsg.role === "assistant" ? sanitizeThinkTags(rawMsg) : rawMsg;
     messagesContainer.appendChild(buildMessageElement(msg));
   }
 
@@ -291,11 +322,11 @@ function buildMessageElement(msg) {
   const bubble = document.createElement("div");
   bubble.className = "message-bubble" + (msg.error ? " error" : "");
 
-  if (msg.loading) {
+  if (msg.loading && !msg.content && !msg.thinking) {
     bubble.innerHTML = `
       <div class="typing-row">
         <div class="dots"><span></span><span></span><span></span></div>
-        <span class="typing-label">Generating on Colab T4 GPU...</span>
+        <span class="typing-label">Streaming from Colab T4 GPU...</span>
       </div>
     `;
     row.append(avatar, bubble);
@@ -305,8 +336,15 @@ function buildMessageElement(msg) {
   if (msg.thinking) {
     const details = document.createElement("details");
     details.className = "think-box";
+    if (msg.isThinking || msg.truncatedThinking) {
+      details.open = true;
+    }
     const summary = document.createElement("summary");
-    summary.textContent = "Reasoning trace";
+    summary.textContent = msg.isThinking
+      ? "Thinking..."
+      : msg.truncatedThinking
+        ? "Reasoning trace (stopped at token limit)"
+        : "Reasoning trace";
     const body = document.createElement("div");
     body.className = "think-content";
     body.textContent = msg.thinking;
@@ -314,37 +352,46 @@ function buildMessageElement(msg) {
     bubble.appendChild(details);
   }
 
-  const mdWrap = document.createElement("div");
-  mdWrap.className = "md-body";
-  const { html, codeBlocks } = renderMarkdown(msg.content);
-  mdWrap.innerHTML = html;
+  if (msg.content) {
+    const mdWrap = document.createElement("div");
+    mdWrap.className = "md-body";
+    const { html, codeBlocks } = renderMarkdown(msg.content);
+    mdWrap.innerHTML = html + (msg.streaming ? '<span class="stream-cursor"></span>' : "");
 
-  mdWrap.querySelectorAll(".copy-code-btn").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const idx = Number(btn.getAttribute("data-copy-code"));
-      const code = codeBlocks[idx]?.code || "";
-      await navigator.clipboard.writeText(code);
-      btn.textContent = "Copied!";
-      setTimeout(() => { btn.textContent = "Copy"; }, 1400);
+    mdWrap.querySelectorAll(".copy-code-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const idx = Number(btn.getAttribute("data-copy-code"));
+        const code = codeBlocks[idx]?.code || "";
+        await navigator.clipboard.writeText(code);
+        btn.textContent = "Copied!";
+        setTimeout(() => { btn.textContent = "Copy"; }, 1400);
+      });
     });
-  });
 
-  bubble.appendChild(mdWrap);
+    bubble.appendChild(mdWrap);
+  } else if (msg.truncatedThinking) {
+    const note = document.createElement("div");
+    note.className = "md-body";
+    note.innerHTML = "<p><em>Response reached the token limit during reasoning. Switch to <strong>⚡ Fast</strong> mode for direct answers.</em></p>";
+    bubble.appendChild(note);
+  }
 
-  if (!msg.error) {
+  if (!msg.error && !msg.loading && !msg.streaming) {
     const meta = document.createElement("div");
     meta.className = "msg-meta";
+    const parts = ["Qwen3-8B"];
+    if (msg.ttftMs) parts.push(`first token ${(msg.ttftMs / 1000).toFixed(1)}s`);
+    if (msg.durationMs) parts.push(`total ${(msg.durationMs / 1000).toFixed(1)}s`);
+
     const left = document.createElement("span");
-    left.textContent = msg.durationMs
-      ? `Qwen3-8B · ${(msg.durationMs / 1000).toFixed(1)}s`
-      : "Qwen3-8B";
+    left.textContent = parts.join(" · ");
 
     const copyBtn = document.createElement("button");
     copyBtn.type = "button";
     copyBtn.className = "copy-msg-btn";
     copyBtn.textContent = "Copy response";
     copyBtn.onclick = async () => {
-      await navigator.clipboard.writeText(msg.content);
+      await navigator.clipboard.writeText(msg.content || msg.thinking || "");
       copyBtn.textContent = "Copied!";
       setTimeout(() => { copyBtn.textContent = "Copy response"; }, 1400);
     };
@@ -373,6 +420,11 @@ function setGenerating(active) {
   promptInput.disabled = active;
 }
 
+function updateModeButtons() {
+  modeFastBtn.classList.toggle("active", !state.enableThinking);
+  modeThinkBtn.classList.toggle("active", state.enableThinking);
+}
+
 async function sendMessage() {
   if (state.isGenerating) return;
   const text = promptInput.value.trim();
@@ -385,7 +437,13 @@ async function sendMessage() {
   }
 
   chat.messages.push({ role: "user", content: text });
-  const pendingMsg = { role: "assistant", content: "", loading: true };
+  const pendingMsg = {
+    role: "assistant",
+    content: "",
+    thinking: "",
+    loading: true,
+    streaming: true,
+  };
   chat.messages.push(pendingMsg);
   saveChats();
 
@@ -397,32 +455,70 @@ async function sendMessage() {
   state.abortController = new AbortController();
 
   try {
-    const res = await fetch("/api/chat", {
+    const res = await fetch("/api/chat/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       signal: state.abortController.signal,
       body: JSON.stringify({
         message: text,
         endpoint: state.endpoint,
+        enableThinking: state.enableThinking,
       }),
     });
 
-    const data = await res.json();
     if (!res.ok) {
-      throw new Error(data.error || `Server error (${res.status})`);
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || `Server error (${res.status})`);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const chunks = buffer.split("\n\n");
+      buffer = chunks.pop() || "";
+
+      for (const chunk of chunks) {
+        const line = chunk.trim();
+        if (!line.startsWith("data:")) continue;
+        const payload = JSON.parse(line.slice(5).trim());
+
+        if (payload.error) {
+          throw new Error(payload.error);
+        }
+
+        pendingMsg.loading = false;
+        pendingMsg.content = payload.reply || "";
+        pendingMsg.thinking = payload.thinking || "";
+        pendingMsg.isThinking = Boolean(payload.isThinking);
+        pendingMsg.truncatedThinking = Boolean(payload.truncatedThinking);
+        pendingMsg.ttftMs = payload.ttftMs || pendingMsg.ttftMs;
+        pendingMsg.durationMs = payload.durationMs || pendingMsg.durationMs;
+        pendingMsg.streaming = !payload.done;
+
+        renderMessages();
+      }
     }
 
     pendingMsg.loading = false;
-    pendingMsg.content = data.reply || "(Empty response)";
-    pendingMsg.thinking = data.thinking || "";
-    pendingMsg.durationMs = data.durationMs || 0;
+    pendingMsg.streaming = false;
+    pendingMsg.isThinking = false;
   } catch (err) {
     pendingMsg.loading = false;
-    pendingMsg.error = true;
-    pendingMsg.content =
-      err.name === "AbortError"
-        ? "Generation cancelled."
-        : `Could not reach Colab model: ${err.message}`;
+    pendingMsg.streaming = false;
+    pendingMsg.isThinking = false;
+    if (err.name === "AbortError") {
+      if (!pendingMsg.content && !pendingMsg.thinking) {
+        pendingMsg.content = "Generation stopped.";
+      }
+    } else {
+      pendingMsg.error = true;
+      pendingMsg.content = `Could not reach Colab model: ${err.message}`;
+    }
   } finally {
     state.abortController = null;
     setGenerating(false);
@@ -435,7 +531,8 @@ async function sendMessage() {
 async function checkHealth(endpointToCheck = state.endpoint) {
   statusDot.className = "status-dot";
   statusText.textContent = "Checking Colab...";
-  statusMeta.textContent = endpointToCheck || "No endpoint set";
+  latencyBadge.classList.add("hidden");
+  statusMeta.textContent = (endpointToCheck || "No endpoint set").replace(/^https?:\/\//, "");
 
   try {
     const res = await fetch(
@@ -444,18 +541,24 @@ async function checkHealth(endpointToCheck = state.endpoint) {
     const data = await res.json();
     if (data.online) {
       statusDot.className = "status-dot online";
-      statusText.textContent = `Colab Online (${data.latencyMs}ms)`;
+      statusText.textContent = "Colab Online";
+      latencyBadge.textContent = `${data.latencyMs}ms`;
+      latencyBadge.className =
+        "latency-badge" +
+        (data.latencyMs > 800 ? " slow" : data.latencyMs > 350 ? " med" : "");
       statusMeta.textContent = data.endpoint.replace(/^https?:\/\//, "");
       return data;
     } else {
       statusDot.className = "status-dot offline";
       statusText.textContent = "Colab Offline";
+      latencyBadge.classList.add("hidden");
       statusMeta.textContent = data.error || "Check Colab runtime";
       return data;
     }
   } catch (err) {
     statusDot.className = "status-dot offline";
     statusText.textContent = "Server Error";
+    latencyBadge.classList.add("hidden");
     statusMeta.textContent = err.message;
     return { online: false, error: err.message };
   }
@@ -497,6 +600,18 @@ stopBtn.addEventListener("click", () => {
   }
 });
 
+modeFastBtn.addEventListener("click", () => {
+  state.enableThinking = false;
+  localStorage.setItem(STORAGE_THINK_KEY, "0");
+  updateModeButtons();
+});
+
+modeThinkBtn.addEventListener("click", () => {
+  state.enableThinking = true;
+  localStorage.setItem(STORAGE_THINK_KEY, "1");
+  updateModeButtons();
+});
+
 newChatBtn.addEventListener("click", () => {
   createNewChat(true);
   closeMobileSidebar();
@@ -529,7 +644,7 @@ testEndpointBtn.addEventListener("click", async () => {
 
   if (res.online) {
     testResult.className = "test-result ok";
-    testResult.textContent = `Connected! Latency: ${res.latencyMs}ms`;
+    testResult.textContent = `Connected! Warm ping: ${res.latencyMs}ms`;
   } else {
     testResult.className = "test-result err";
     testResult.textContent = `Failed: ${res.error || "Endpoint unreachable"}`;
@@ -555,6 +670,9 @@ sidebarBackdrop.addEventListener("click", closeMobileSidebar);
 
 // Bootstrap
 async function init() {
+  state.enableThinking = localStorage.getItem(STORAGE_THINK_KEY) === "1";
+  updateModeButtons();
+
   loadChats();
   renderSidebar();
   renderMessages();
@@ -567,11 +685,18 @@ async function init() {
       state.modelName = cfg.modelName;
       modelNameLabel.textContent = cfg.modelName.split("/").pop();
     }
+    const health = await checkHealth(state.endpoint);
+    if (!health.online && cfg.defaultEndpoint && state.endpoint !== cfg.defaultEndpoint) {
+      state.endpoint = cfg.defaultEndpoint;
+      localStorage.setItem(STORAGE_ENDPOINT_KEY, cfg.defaultEndpoint);
+      await checkHealth(state.endpoint);
+    }
   } catch {
     state.endpoint = localStorage.getItem(STORAGE_ENDPOINT_KEY) || "";
+    checkHealth();
   }
 
-  checkHealth();
+  setInterval(() => checkHealth(), 30000);
 }
 
 init();

@@ -22,7 +22,7 @@
           </div>
           <div class="brand-text">
             <span class="brand-name">Supa AI</span>
-            <span class="brand-sub">Colab Local UI</span>
+            <span class="brand-sub">Colab Local Studio</span>
           </div>
         </div>
 
@@ -42,6 +42,7 @@
           <div class="status-row">
             <span class="status-dot" id="statusDot"></span>
             <span class="status-text" id="statusText">Checking Colab...</span>
+            <span class="latency-badge hidden" id="latencyBadge"></span>
           </div>
           <div class="status-meta" id="statusMeta">Connecting to Gradio API</div>
         </div>
@@ -74,7 +75,11 @@
           </div>
         </div>
         <div class="topbar-right">
-          <button class="icon-btn" id="refreshHealthBtn" type="button" title="Check Colab connection">
+          <div class="mode-toggle" role="group" aria-label="Generation mode">
+            <button type="button" class="mode-btn active" id="modeFastBtn" title="Direct fast replies without thinking delay">⚡ Fast</button>
+            <button type="button" class="mode-btn" id="modeThinkBtn" title="Enable step-by-step reasoning trace">🧠 Think</button>
+          </div>
+          <button class="icon-btn" id="refreshHealthBtn" type="button" title="Ping Colab connection">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M23 4v6h-6M1 20v-6h6"/>
               <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
@@ -91,9 +96,7 @@
       </header>
 
       <section class="messages-viewport" id="messagesViewport">
-        <div class="messages-container" id="messagesContainer">
-          <!-- Welcome state injected dynamically when empty -->
-        </div>
+        <div class="messages-container" id="messagesContainer"></div>
       </section>
 
       <footer class="composer-wrap">

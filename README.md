@@ -1,18 +1,18 @@
 # Supa AI — Localhost UI for Uncensored Qwen3-8B on Google Colab
 
-A lightweight, zero-dependency localhost web UI that connects to `huihui-ai/Huihui-Qwen3-8B-abliterated-v2` running on a Google Colab T4 GPU via Gradio's public API.
+A lightweight, zero-dependency localhost web UI that connects to `huihui-ai/Huihui-Qwen3-8B-abliterated-v2` running on a Google Colab T4 GPU via Gradio's streaming API.
 
 ## Features
 
-- **Modern Dark Chat Studio** with multi-conversation history saved in `localStorage`
-- **Built-in Local Proxy (`server.js`)** — proxies requests to Gradio server-side so you never hit browser CORS issues
-- **Collapsible Reasoning Trace** — neatly separates Qwen3 `<think>...</think>` blocks from the final answer
-- **Markdown & Code Blocks** with 1-click copy buttons
-- **Live Colab Health Check & Configurable Endpoint** — swap in a new `*.gradio.live` URL anytime you restart Colab
+- **Real-Time Token Streaming (SSE)** — streams responses live from Google Colab to localhost (`TextIteratorStreamer` → Node SSE proxy → browser)
+- **⚡ Fast vs 🧠 Think Mode Toggle** — skip slow `<think>` tokens for instant answers, or toggle Thinking Mode on when you want step-by-step reasoning
+- **Clean Reasoning Trace** — safely parses both complete and truncated `<think>...</think>` blocks into a collapsible drawer (never leaks raw `<think>` tags)
+- **Warm Keep-Alive Latency Ping** — lightweight `HEAD` ping with color-coded latency badge and auto-refresh
+- **Multi-Chat History & Markdown** — persisted in `localStorage` with syntax-styled code blocks and 1-click copy buttons
 
 ## Quick Start
 
-1. **Run the model on Google Colab (T4 GPU):**
+1. **Run the streaming model server on Google Colab (T4 GPU):**
 
 ```python
 # Cell 1
@@ -20,7 +20,8 @@ A lightweight, zero-dependency localhost web UI that connects to `huihui-ai/Huih
 
 # Cell 2
 import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+from threading import Thread
+from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig, TextIteratorStreamer
 import gradio as gr
 
 model_id = "huihui-ai/Huihui-Qwen3-8B-abliterated-v2"
@@ -39,8 +40,8 @@ model = AutoModelForCausalLM.from_pretrained(
     device_map="auto",
 )
 
-def chat(message, history):
-    messages = [{"role": "system", "content": "You are a helpful, uncensored assistant."}]
+def chat(message, history, enable_thinking=False):
+    messages = [{"role": "system", "content": "You are a helpful, direct, uncensored assistant."}]
     for h in history:
         if isinstance(h, dict):
             messages.append({"role": h["role"], "content": h["content"]})
@@ -49,12 +50,39 @@ def chat(message, history):
             if h[1]:
                 messages.append({"role": "assistant", "content": h[1]})
     messages.append({"role": "user", "content": message})
-    text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-    inputs = tokenizer([text], return_tensors="pt").to(model.device)
-    outputs = model.generate(**inputs, max_new_tokens=512, do_sample=True, temperature=0.7, top_p=0.9)
-    return tokenizer.decode(outputs[0][inputs.input_ids.shape[1]:], skip_special_tokens=True)
 
-gr.ChatInterface(chat, title="Qwen3-8B Uncensored (Abliterated)").launch(share=True)
+    text = tokenizer.apply_chat_template(
+        messages,
+        tokenize=False,
+        add_generation_prompt=True,
+        enable_thinking=bool(enable_thinking),
+    )
+    inputs = tokenizer([text], return_tensors="pt").to(model.device)
+    streamer = TextIteratorStreamer(tokenizer, skip_prompt=True, skip_special_tokens=True)
+
+    thread = Thread(
+        target=model.generate,
+        kwargs=dict(
+            **inputs,
+            streamer=streamer,
+            max_new_tokens=1024,
+            do_sample=True,
+            temperature=0.7,
+            top_p=0.9,
+        ),
+    )
+    thread.start()
+
+    partial = ""
+    for chunk in streamer:
+        partial += chunk
+        yield partial
+
+gr.ChatInterface(
+    chat,
+    additional_inputs=[gr.Checkbox(value=False, label="Thinking Mode")],
+    title="Qwen3-8B Uncensored (Fast Streaming)",
+).launch(share=True)
 ```
 
 2. **Start the localhost UI:**
