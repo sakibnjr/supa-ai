@@ -142,6 +142,29 @@ async function runWebSearch(query: string): Promise<string> {
   }
 }
 
+function extractFormsAndLinks(html: string): string {
+  const forms: string[] = [];
+  const formRegex = /<form\b([^>]*)>([\s\S]*?)<\/form>/gi;
+  let fm: RegExpExecArray | null;
+  while ((fm = formRegex.exec(html)) !== null && forms.length < 5) {
+    const attrs = fm[1];
+    const body = fm[2];
+    const action = (attrs.match(/action\s*=\s*['"]([^'"]*)['"]/i) || [])[1] || "(same page)";
+    const method = ((attrs.match(/method\s*=\s*['"]([^'"]*)['"]/i) || [])[1] || "GET").toUpperCase();
+    const inputs: string[] = [];
+    const inputRegex = /<input\b([^>]*)>/gi;
+    let im: RegExpExecArray | null;
+    while ((im = inputRegex.exec(body)) !== null && inputs.length < 10) {
+      const iAttrs = im[1];
+      const name = (iAttrs.match(/name\s*=\s*['"]([^'"]*)['"]/i) || [])[1] || "(unnamed)";
+      const type = (iAttrs.match(/type\s*=\s*['"]([^'"]*)['"]/i) || [])[1] || "text";
+      inputs.push(`${name}:${type}`);
+    }
+    forms.push(`- ${method} ${action} [inputs: ${inputs.join(", ") || "none"}]`);
+  }
+  return forms.length > 0 ? `Forms:\n${forms.join("\n")}\n\n` : "";
+}
+
 async function runFetchUrl(rawUrl: string): Promise<string> {
   const parsed = new URL(rawUrl.trim());
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
@@ -152,23 +175,53 @@ async function runFetchUrl(rawUrl: string): Promise<string> {
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
+  const timeout = setTimeout(() => controller.abort(), 8000);
   try {
     const res = await fetch(parsed.toString(), {
       headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; SupaAI/2.0)",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         Accept: "text/html,application/json,text/plain;q=0.9,*/*;q=0.5",
       },
       redirect: "follow",
       signal: controller.signal,
     });
     const contentType = res.headers.get("content-type") || "";
+    const interestingHeaders = [
+      "server",
+      "x-powered-by",
+      "strict-transport-security",
+      "content-security-policy",
+      "x-frame-options",
+      "x-content-type-options",
+      "access-control-allow-origin",
+      "permissions-policy",
+      "set-cookie",
+    ];
+    const headerLines = interestingHeaders
+      .map((h) => {
+        const val = res.headers.get(h);
+        return val ? `${h}: ${val}` : null;
+      })
+      .filter(Boolean);
+
     const body = await res.text();
+    const formsBlock = contentType.includes("html") ? extractFormsAndLinks(body) : "";
     const cleaned = contentType.includes("html") ? stripHtmlToText(body) : body.trim();
-    const preview = cleaned.slice(0, 6000);
-    return `Status: ${res.status} ${res.statusText}\nContent-Type: ${contentType}\n\n${preview}${
-      cleaned.length > 6000 ? "\n\n[...truncated]" : ""
-    }`;
+    const preview = cleaned.slice(0, 5000);
+
+    return [
+      `Final URL: ${res.url}`,
+      `Status: ${res.status} ${res.statusText}`,
+      `Content-Type: ${contentType}`,
+      headerLines.length > 0 ? `Headers:\n${headerLines.join("\n")}` : "Headers: (no notable security/server headers present)",
+      "",
+      formsBlock + preview + (cleaned.length > 5000 ? "\n\n[...truncated]" : ""),
+    ].join("\n");
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error(`Request timed out after 8s — host ${parsed.hostname} is unreachable or too slow from this network`);
+    }
+    throw err;
   } finally {
     clearTimeout(timeout);
   }

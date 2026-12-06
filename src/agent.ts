@@ -10,11 +10,11 @@ import type {
 const MAX_AGENT_STEPS = 6;
 
 const DEFAULT_SYSTEM_PROMPT = `You are Supa AI, a capable, direct, autonomous AI agent running on Qwen3-8B.
-You have access to real tools: live web search (web_search), webpage fetching (fetch_url), sandboxed JavaScript execution (run_code), workspace file tools (write_file, read_file, list_files), persistent long-term memory (save_memory, recall_memory), and real clock time (get_current_time).
+You have access to real tools: live web search (web_search), webpage fetching with HTTP headers & forms (fetch_url), sandboxed JavaScript execution (run_code), workspace file tools (write_file, read_file, list_files), persistent long-term memory (save_memory, recall_memory), and real clock time (get_current_time).
 Rules:
-- When a user asks for current info, a URL, math/code verification, files, or to remember something, ACTUALLY call the appropriate tool instead of guessing or pretending.
-- Never claim you checked a URL or ran code unless you actually called the tool and saw its result.
-- Keep final answers clear, concise, and grounded in tool outputs.`;
+- When a user asks for current info, a URL, math/code verification, files, or to remember something, ACTUALLY call the appropriate tool instead of guessing.
+- Never repeat an identical tool call that already failed or timed out. If a URL is unreachable, report that clearly and summarize any fallback findings from web_search.
+- Never end your message with "Let me check..." or "Let's try to fetch..." — always deliver the complete final answer directly.`;
 
 export function extractThinkingAndReply(text: string): {
   thinking: string;
@@ -242,6 +242,7 @@ export async function runAgentStream(
   let lastThinking = "";
   let lastIsThinking = false;
   let lastTokPerSec: number | null = null;
+  const seenToolCalls = new Set<string>();
 
   for (let step = 0; step < MAX_AGENT_STEPS; step++) {
     const allowToolsThisStep = enableTools && step < MAX_AGENT_STEPS - 1;
@@ -278,6 +279,17 @@ export async function runAgentStream(
       const toolId = call.id || `tool_${Date.now()}_${totalToolCalls}`;
       const toolName = call.function.name;
       const toolArgs = parseToolArgs(call.function.arguments);
+      const signature = `${toolName}:${JSON.stringify(toolArgs)}`;
+
+      if (seenToolCalls.has(signature)) {
+        messages.push({
+          role: "tool",
+          tool_name: toolName,
+          content: "Duplicate tool call skipped: you already ran this exact call earlier in this turn. Provide your final answer directly using the information you already have.",
+        });
+        continue;
+      }
+      seenToolCalls.add(signature);
       totalToolCalls += 1;
 
       emit({
