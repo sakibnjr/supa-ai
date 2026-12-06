@@ -5,8 +5,8 @@ import { deleteMemory, listMemories } from "../src/memory.ts";
 import { extractThinkingAndReply } from "../src/agent.ts";
 import { createServer } from "../src/server.ts";
 
-test("registers all 9 agent tools", () => {
-  assert.equal(AGENT_TOOLS.length, 9);
+test("registers all 14 agent tools", () => {
+  assert.equal(AGENT_TOOLS.length, 14);
   const names = AGENT_TOOLS.map((t) => t.function.name);
   for (const expected of [
     "get_current_time",
@@ -18,6 +18,11 @@ test("registers all 9 agent tools", () => {
     "list_files",
     "save_memory",
     "recall_memory",
+    "audit_security_headers",
+    "dns_tls_check",
+    "analyze_code",
+    "manage_tasks",
+    "summarize_csv",
   ]) {
     assert.ok(names.includes(expected), `Missing tool: ${expected}`);
   }
@@ -101,7 +106,57 @@ test("extractThinkingAndReply handles complete and unclosed think tags", () => {
   assert.equal(unclosed.isThinking, true);
 });
 
-test("HTTP server exposes config, tools, memory, and workspace APIs", async () => {
+test("audit_security_headers grades a public URL and blocks localhost", async () => {
+  const blocked = await executeTool("audit_security_headers", { url: "http://127.0.0.1:3003/" });
+  assert.equal(blocked.ok, false);
+
+  const pub = await executeTool("audit_security_headers", { url: "https://example.com" });
+  assert.equal(pub.ok, true);
+  assert.ok(pub.output.includes("Security Header Grade:"));
+});
+
+test("dns_tls_check inspects DNS and TLS for a public domain", async () => {
+  const res = await executeTool("dns_tls_check", { domain: "example.com" });
+  assert.equal(res.ok, true);
+  assert.ok(res.output.includes("Domain: example.com"));
+  assert.ok(res.output.includes("TLS Protocol:"));
+});
+
+test("analyze_code detects common defensive anti-patterns", async () => {
+  const res = await executeTool("analyze_code", {
+    target: 'const apiKey = "sk-1234567890abcdef"; eval(userInput); el.innerHTML = x;',
+  });
+  assert.equal(res.ok, true);
+  assert.ok(res.output.includes("[HIGH]"));
+  assert.ok(res.output.includes("eval()"));
+  assert.ok(res.output.includes("innerHTML"));
+});
+
+test("manage_tasks adds, lists, completes, and deletes tasks", async () => {
+  const addRes = await executeTool("manage_tasks", { action: "add", title: "__test_task__" });
+  assert.equal(addRes.ok, true);
+  const idMatch = addRes.output.match(/\[([^\]]+)\]/);
+  assert.ok(idMatch);
+  const id = idMatch[1];
+
+  const compRes = await executeTool("manage_tasks", { action: "complete", id });
+  assert.equal(compRes.ok, true);
+
+  const delRes = await executeTool("manage_tasks", { action: "delete", id });
+  assert.equal(delRes.ok, true);
+});
+
+test("summarize_csv computes numeric stats on workspace CSV", async () => {
+  await executeTool("write_file", {
+    path: "test_metrics.csv",
+    content: "name,score\na,10\nb,20\nc,30\n",
+  });
+  const res = await executeTool("summarize_csv", { path: "test_metrics.csv" });
+  assert.equal(res.ok, true);
+  assert.ok(res.output.includes("avg=20.00"));
+});
+
+test("HTTP server exposes config, tools, memory, tasks, and workspace APIs", async () => {
   const server = createServer();
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
   const addr = server.address();
@@ -110,13 +165,16 @@ test("HTTP server exposes config, tools, memory, and workspace APIs", async () =
 
   try {
     const cfg = await fetch(`${base}/api/config`).then((r) => r.json());
-    assert.equal(cfg.toolCount, 9);
+    assert.equal(cfg.toolCount, 14);
 
     const tools = await fetch(`${base}/api/tools`).then((r) => r.json());
-    assert.equal(tools.length, 9);
+    assert.equal(tools.length, 14);
 
     const mem = await fetch(`${base}/api/memory`).then((r) => r.json());
     assert.ok(Array.isArray(mem.memories));
+
+    const tasks = await fetch(`${base}/api/tasks`).then((r) => r.json());
+    assert.ok(Array.isArray(tasks.tasks));
 
     const ws = await fetch(`${base}/api/workspace`).then((r) => r.json());
     assert.ok(Array.isArray(ws.files));

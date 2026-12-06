@@ -4,6 +4,7 @@ import path from "node:path";
 import { runAgentStream } from "./agent.ts";
 import { AGENT_TOOLS, listWorkspaceFiles } from "./tools.ts";
 import { listMemories, deleteMemory } from "./memory.ts";
+import { listTasks, toggleTask, deleteTask } from "./tasks.ts";
 import type { AgentStreamEvent, AgentStreamRequest, HealthResult } from "./types.ts";
 
 const PORT = Number(process.env.PORT) || 3003;
@@ -158,6 +159,22 @@ export function createServer(): http.Server {
 
     if (method === "GET" && url.pathname === "/api/workspace") {
       return sendJson(res, 200, { files: listWorkspaceFiles() });
+    }
+
+    if (method === "GET" && url.pathname === "/api/tasks") {
+      return sendJson(res, 200, { tasks: listTasks() });
+    }
+
+    if (method === "POST" && url.pathname.startsWith("/api/tasks/") && url.pathname.endsWith("/toggle")) {
+      const id = decodeURIComponent(url.pathname.slice("/api/tasks/".length, -"/toggle".length));
+      const updated = toggleTask(id);
+      return sendJson(res, updated ? 200 : 404, { task: updated });
+    }
+
+    if (method === "DELETE" && url.pathname.startsWith("/api/tasks/")) {
+      const id = decodeURIComponent(url.pathname.slice("/api/tasks/".length));
+      const deleted = deleteTask(id);
+      return sendJson(res, deleted ? 200 : 404, { deleted, id });
     }
 
     if (method === "POST" && url.pathname === "/api/chat/stream") {

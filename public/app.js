@@ -16,6 +16,16 @@ const TASK_CATEGORIES = [
     ],
   },
   {
+    id: "audit",
+    label: "Security audit",
+    icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
+    suggestions: [
+      "Audit the security headers of https://juice-shop.herokuapp.com/ and grade them A-F",
+      "Check DNS, SPF/DMARC, and TLS certificate expiry for github.com",
+      "Run static security code analysis on my workspace files and suggest fixes",
+    ],
+  },
+  {
     id: "code",
     label: "Write & run code",
     icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`,
@@ -111,6 +121,7 @@ const inspectorModal = document.getElementById("inspectorModal");
 const openInspectorBtn = document.getElementById("openInspectorBtn");
 const closeInspectorBtn = document.getElementById("closeInspectorBtn");
 const inspectorCount = document.getElementById("inspectorCount");
+const tasksList = document.getElementById("tasksList");
 const memoryList = document.getElementById("memoryList");
 const workspaceList = document.getElementById("workspaceList");
 
@@ -563,7 +574,7 @@ function setGenerating(active) {
 function updateModeButtons() {
   toolsToggleBtn.classList.toggle("active", state.enableTools);
   reasonToggleBtn.classList.toggle("active", state.enableThinking);
-  agentSubLabel.textContent = state.enableTools ? "Agent · 9 tools" : "Chat · Tools off";
+  agentSubLabel.textContent = state.enableTools ? "Agent · 14 tools" : "Chat · Tools off";
 }
 
 async function sendMessage() {
@@ -759,28 +770,59 @@ async function checkHealth(endpointToCheck = state.endpoint) {
 
 async function refreshInspectorCounts() {
   try {
-    const [memRes, wsRes] = await Promise.all([
+    const [taskRes, memRes, wsRes] = await Promise.all([
+      fetch("/api/tasks").then((r) => r.json()),
       fetch("/api/memory").then((r) => r.json()),
       fetch("/api/workspace").then((r) => r.json()),
     ]);
+    const tasks = taskRes.tasks || [];
     const memories = memRes.memories || [];
     const files = wsRes.files || [];
-    inspectorCount.textContent = String(memories.length + files.length);
+    inspectorCount.textContent = String(tasks.length + memories.length + files.length);
 
     const nameMem = memories.find((m) => /name/i.test(m.key));
     if (nameMem && nameMem.value) {
       state.userName = nameMem.value.split(/\s+/)[0];
       updateGreeting();
     }
-    return { memories, files };
+    return { tasks, memories, files };
   } catch {
-    return { memories: [], files: [] };
+    return { tasks: [], memories: [], files: [] };
   }
 }
 
 async function openInspector() {
   inspectorModal.classList.remove("hidden");
-  const { memories, files } = await refreshInspectorCounts();
+  const { tasks, memories, files } = await refreshInspectorCounts();
+
+  tasksList.innerHTML = "";
+  if (tasks.length === 0) {
+    tasksList.innerHTML = `<div class="inspector-empty">No tasks yet. Ask the agent to add a task.</div>`;
+  } else {
+    for (const t of tasks) {
+      const row = document.createElement("div");
+      row.className = "inspector-row";
+      row.innerHTML = `<div class="inspector-row-main"><div class="inspector-key">${t.done ? "[x] " : "[ ] "}${escapeHtml(t.title)}</div></div>`;
+      const toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      toggleBtn.className = "btn-ghost";
+      toggleBtn.textContent = t.done ? "Undo" : "Done";
+      toggleBtn.onclick = async () => {
+        await fetch(`/api/tasks/${encodeURIComponent(t.id)}/toggle`, { method: "POST" });
+        openInspector();
+      };
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn-ghost";
+      delBtn.textContent = "Delete";
+      delBtn.onclick = async () => {
+        await fetch(`/api/tasks/${encodeURIComponent(t.id)}`, { method: "DELETE" });
+        openInspector();
+      };
+      row.append(toggleBtn, delBtn);
+      tasksList.appendChild(row);
+    }
+  }
 
   memoryList.innerHTML = "";
   if (memories.length === 0) {

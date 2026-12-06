@@ -1,8 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
+import dns from "node:dns/promises";
+import tls from "node:tls";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { saveMemory, recallMemory } from "./memory.ts";
+import { listTasks, addTask, toggleTask, deleteTask } from "./tasks.ts";
 import type { ToolDefinition, ToolExecutionResult } from "./types.ts";
 
 const execFileAsync = promisify(execFile);
@@ -263,6 +266,213 @@ __run().then((res) => {
   return out || "(no output)";
 }
 
+async function runAuditSecurityHeaders(rawUrl: string): Promise<string> {
+  const parsed = new URL(rawUrl.trim());
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Only http:// and https:// URLs are allowed");
+  }
+  if (isPrivateHost(parsed.hostname)) {
+    throw new Error("Auditing private/local network addresses is blocked");
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(parsed.toString(), {
+      method: "GET",
+      redirect: "follow",
+      signal: controller.signal,
+      headers: { "User-Agent": "SupaAI-DefensiveAudit/2.0" },
+    });
+
+    const checks: Array<{ header: string; present: boolean; value: string; advice: string }> = [
+      {
+        header: "strict-transport-security",
+        present: Boolean(res.headers.get("strict-transport-security")),
+        value: res.headers.get("strict-transport-security") || "MISSING",
+        advice: "Add Strict-Transport-Security: max-age=31536000; includeSubDomains",
+      },
+      {
+        header: "content-security-policy",
+        present: Boolean(res.headers.get("content-security-policy")),
+        value: res.headers.get("content-security-policy") || "MISSING",
+        advice: "Define a strict Content-Security-Policy to mitigate XSS and data injection",
+      },
+      {
+        header: "x-content-type-options",
+        present: (res.headers.get("x-content-type-options") || "").toLowerCase() === "nosniff",
+        value: res.headers.get("x-content-type-options") || "MISSING",
+        advice: "Set X-Content-Type-Options: nosniff",
+      },
+      {
+        header: "x-frame-options",
+        present: Boolean(res.headers.get("x-frame-options")),
+        value: res.headers.get("x-frame-options") || "MISSING",
+        advice: "Set X-Frame-Options: DENY or SAMEORIGIN (or CSP frame-ancestors)",
+      },
+      {
+        header: "referrer-policy",
+        present: Boolean(res.headers.get("referrer-policy")),
+        value: res.headers.get("referrer-policy") || "MISSING",
+        advice: "Set Referrer-Policy: strict-origin-when-cross-origin",
+      },
+      {
+        header: "permissions-policy",
+        present: Boolean(res.headers.get("permissions-policy")),
+        value: res.headers.get("permissions-policy") || "MISSING",
+        advice: "Set Permissions-Policy to restrict unused browser features",
+      },
+    ];
+
+    const passed = checks.filter((c) => c.present).length;
+    const grade = passed >= 6 ? "A" : passed === 5 ? "B" : passed >= 3 ? "C" : passed >= 2 ? "D" : "F";
+    const cors = res.headers.get("access-control-allow-origin");
+    const serverHdr = res.headers.get("server");
+
+    const lines = [
+      `Target: ${res.url} (HTTP ${res.status})`,
+      `HTTPS: ${res.url.startsWith("https://") ? "Yes" : "No (recommend enforcing HTTPS)"}`,
+      `Security Header Grade: ${grade} (${passed}/${checks.length} passed)`,
+      serverHdr ? `Server Header: ${serverHdr}` : "",
+      cors === "*" ? "Warning: Access-Control-Allow-Origin is '*' (restrict to trusted origins if auth/cookies are used)" : "",
+      "",
+      "Header Checks:",
+      ...checks.map((c) => `- ${c.header}: ${c.present ? "PASS" : "MISSING"} (${c.value.slice(0, 120)})`),
+      "",
+      "Recommended Fixes:",
+      ...checks.filter((c) => !c.present).map((c) => `- ${c.advice}`),
+    ].filter((l) => l !== "");
+
+    return lines.join("\n");
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error(`Timed out after 8s contacting ${parsed.hostname}`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function runDnsTlsCheck(domainInput: string): Promise<string> {
+  const host = domainInput.trim().replace(/^https?:\/\//i, "").split("/")[0].split(":")[0];
+  if (!host || isPrivateHost(host)) {
+    throw new Error("Valid public domain name is required");
+  }
+
+  const [aRecs, txtRecs] = await Promise.all([
+    dns.resolve4(host).catch(() => [] as string[]),
+    dns.resolveTxt(host).catch(() => [] as string[][]),
+  ]);
+
+  const flatTxt = txtRecs.map((chunks) => chunks.join(""));
+  const hasSpf = flatTxt.some((t) => t.toLowerCase().startsWith("v=spf1"));
+  const dmarcRecs = await dns.resolveTxt(`_dmarc.${host}`).catch(() => [] as string[][]);
+  const hasDmarc = dmarcRecs.some((chunks) => chunks.join("").toLowerCase().startsWith("v=dmarc1"));
+
+  const tlsInfo = await new Promise<string>((resolve) => {
+    const socket = tls.connect({ host, port: 443, servername: host, timeout: 6000 }, () => {
+      const cert = socket.getPeerCertificate();
+      const proto = socket.getProtocol();
+      const validTo = cert?.valid_to ? new Date(cert.valid_to) : null;
+      const daysLeft = validTo ? Math.floor((validTo.getTime() - Date.now()) / 86400000) : null;
+      socket.end();
+      resolve(
+        `TLS Protocol: ${proto || "unknown"}\nCert Issuer: ${cert?.issuer?.O || cert?.issuer?.CN || "unknown"}\nValid Until: ${cert?.valid_to || "unknown"}${daysLeft !== null ? ` (${daysLeft} days left)` : ""}`
+      );
+    });
+    socket.on("error", (err) => resolve(`TLS Check: unavailable (${err.message})`));
+    socket.on("timeout", () => {
+      socket.destroy();
+      resolve("TLS Check: timed out");
+    });
+  });
+
+  return [
+    `Domain: ${host}`,
+    `IPv4 (A): ${aRecs.length ? aRecs.join(", ") : "none"}`,
+    `Email Auth Hygiene: SPF=${hasSpf ? "present" : "missing"}, DMARC=${hasDmarc ? "present" : "missing"}`,
+    tlsInfo,
+  ].join("\n");
+}
+
+function runAnalyzeCode(codeOrPath: string): string {
+  let content = codeOrPath;
+  let label = "inline snippet";
+
+  if (codeOrPath && !codeOrPath.includes("\n") && codeOrPath.length < 200) {
+    try {
+      const target = resolveSafeWorkspacePath(codeOrPath);
+      if (fs.existsSync(target) && fs.statSync(target).isFile()) {
+        content = fs.readFileSync(target, "utf8");
+        label = path.relative(WORKSPACE_DIR, target).replace(/\\/g, "/");
+      }
+    } catch {
+      // treat as inline code
+    }
+  }
+
+  const rules: Array<{ pattern: RegExp; severity: string; message: string }> = [
+    { pattern: /\beval\s*\(/g, severity: "HIGH", message: "Avoid eval() — use safe parsers like JSON.parse()" },
+    { pattern: /\.innerHTML\s*=/g, severity: "MEDIUM", message: "Direct innerHTML assignment risks XSS — prefer textContent or sanitized rendering" },
+    { pattern: /(api[_-]?key|secret|password|token)\s*[:=]\s*['"][^'"]{8,}['"]/gi, severity: "HIGH", message: "Possible hardcoded credential/secret — move to environment variables" },
+    { pattern: /(SELECT|INSERT|UPDATE|DELETE)[\s\S]{0,60}\$\{/gi, severity: "HIGH", message: "Possible SQL string interpolation — use parameterized queries" },
+    { pattern: /rejectUnauthorized\s*:\s*false/g, severity: "HIGH", message: "TLS certificate verification disabled — remove rejectUnauthorized: false" },
+    { pattern: /Math\.random\s*\(/g, severity: "LOW", message: "Math.random() is not cryptographically secure — use crypto.randomBytes() for tokens" },
+  ];
+
+  const lines = content.split(/\r?\n/);
+  const findings: string[] = [];
+
+  lines.forEach((line, idx) => {
+    for (const r of rules) {
+      r.pattern.lastIndex = 0;
+      if (r.pattern.test(line)) {
+        findings.push(`[${r.severity}] Line ${idx + 1}: ${r.message}`);
+      }
+    }
+  });
+
+  if (findings.length === 0) {
+    return `Static analysis of ${label} (${lines.length} lines): No common defensive security anti-patterns detected.`;
+  }
+
+  return `Static analysis of ${label} (${lines.length} lines) — ${findings.length} finding(s):\n${findings.join("\n")}`;
+}
+
+function runSummarizeCsv(relativePath: string): string {
+  const target = resolveSafeWorkspacePath(relativePath);
+  if (!fs.existsSync(target)) throw new Error("CSV file not found in agent_workspace/");
+  const raw = fs.readFileSync(target, "utf8").trim();
+  const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (lines.length === 0) return "CSV file is empty.";
+
+  const headers = lines[0].split(",").map((h) => h.trim());
+  const rows = lines.slice(1).map((l) => l.split(",").map((c) => c.trim()));
+
+  const numericStats: string[] = [];
+  headers.forEach((col, ci) => {
+    const nums = rows.map((r) => Number(r[ci])).filter((n) => !Number.isNaN(n) && rHasVal(rows, ci));
+    if (nums.length > 0 && nums.length >= rows.length * 0.5) {
+      const min = Math.min(...nums);
+      const max = Math.max(...nums);
+      const avg = nums.reduce((a, b) => a + b, 0) / nums.length;
+      numericStats.push(`- ${col}: min=${min}, max=${max}, avg=${avg.toFixed(2)} (n=${nums.length})`);
+    }
+  });
+
+  return [
+    `File: ${relativePath}`,
+    `Rows: ${rows.length}, Columns (${headers.length}): ${headers.join(", ")}`,
+    numericStats.length ? `Numeric Summary:\n${numericStats.join("\n")}` : "Numeric Summary: none",
+    `Sample Rows:\n${lines.slice(0, 4).join("\n")}`,
+  ].join("\n\n");
+}
+
+function rHasVal(rows: string[][], ci: number): boolean {
+  return rows.some((r) => r[ci] !== undefined && r[ci] !== "");
+}
+
 export const AGENT_TOOLS: ToolDefinition[] = [
   {
     type: "function",
@@ -388,6 +598,78 @@ export const AGENT_TOOLS: ToolDefinition[] = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "audit_security_headers",
+      description: "Run a passive defensive HTTP security header audit (HSTS, CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy) on a public URL and grade A-F with hardening fixes.",
+      parameters: {
+        type: "object",
+        properties: {
+          url: { type: "string", description: "Public http:// or https:// URL to audit passively" },
+        },
+        required: ["url"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "dns_tls_check",
+      description: "Inspect a public domain's DNS A records, email hygiene (SPF/DMARC), and TLS certificate validity & expiry.",
+      parameters: {
+        type: "object",
+        properties: {
+          domain: { type: "string", description: "Public domain name, e.g. example.com" },
+        },
+        required: ["domain"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "analyze_code",
+      description: "Run static defensive code analysis on a file in agent_workspace/ or an inline code snippet to spot common security anti-patterns (eval, innerHTML, hardcoded secrets, SQL interpolation, disabled TLS).",
+      parameters: {
+        type: "object",
+        properties: {
+          target: { type: "string", description: "Relative file path in agent_workspace/ or inline code string" },
+        },
+        required: ["target"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "manage_tasks",
+      description: "Manage the user's persistent to-do task list (list, add, complete, or delete tasks).",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", description: "One of: list, add, complete, delete" },
+          title: { type: "string", description: "Task title (required for add)" },
+          id: { type: "string", description: "Task ID (required for complete or delete)" },
+        },
+        required: ["action"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "summarize_csv",
+      description: "Analyze a CSV file stored in agent_workspace/ and return row/column counts, numeric min/max/avg stats, and sample rows.",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string", description: "Relative path to CSV file inside agent_workspace/" },
+        },
+        required: ["path"],
+      },
+    },
+  },
 ];
 
 export async function executeTool(
@@ -457,6 +739,44 @@ export async function executeTool(
           items.length === 0
             ? "No matching memories found."
             : items.map((m) => `- ${m.key}: ${m.value}`).join("\n");
+        break;
+      }
+      case "audit_security_headers": {
+        output = await runAuditSecurityHeaders(String(args.url || ""));
+        break;
+      }
+      case "dns_tls_check": {
+        output = await runDnsTlsCheck(String(args.domain || ""));
+        break;
+      }
+      case "analyze_code": {
+        output = runAnalyzeCode(String(args.target || ""));
+        break;
+      }
+      case "manage_tasks": {
+        const action = String(args.action || "list").toLowerCase();
+        if (action === "add") {
+          const t = addTask(String(args.title || ""));
+          output = `Added task [${t.id}]: ${t.title}`;
+        } else if (action === "complete") {
+          const t = toggleTask(String(args.id || ""), true);
+          if (!t) throw new Error("Task not found");
+          output = `Marked task [${t.id}] complete: ${t.title}`;
+        } else if (action === "delete") {
+          const ok = deleteTask(String(args.id || ""));
+          if (!ok) throw new Error("Task not found");
+          output = `Deleted task [${String(args.id || "")}]`;
+        } else {
+          const all = listTasks();
+          output =
+            all.length === 0
+              ? "No tasks yet."
+              : all.map((t) => `- [${t.done ? "x" : " "}] (${t.id}) ${t.title}`).join("\n");
+        }
+        break;
+      }
+      case "summarize_csv": {
+        output = runSummarizeCsv(String(args.path || ""));
         break;
       }
       default:

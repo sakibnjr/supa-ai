@@ -26,7 +26,7 @@
 
       <div class="sidebar-footer">
         <button class="sidebar-link" id="openInspectorBtn" type="button">
-          <span>Memory &amp; Files</span>
+          <span>Tasks, Memory &amp; Files</span>
           <span class="sidebar-badge" id="inspectorCount">0</span>
         </button>
         <button class="status-trigger" id="openSettingsBtn" type="button" title="Settings & Endpoint">
@@ -52,7 +52,7 @@
           </button>
           <span class="model-title" id="modelNameLabel">Qwen3-8B</span>
           <span class="model-divider">/</span>
-          <span class="model-sub" id="agentSubLabel">Agent · 9 tools</span>
+          <span class="model-sub" id="agentSubLabel">Agent · 14 tools</span>
         </div>
 
         <div class="topbar-right">
@@ -185,7 +185,7 @@
   <div class="modal-overlay hidden" id="inspectorModal" role="dialog" aria-modal="true" aria-labelledby="inspectorTitle">
     <div class="modal-card modal-wide">
       <div class="modal-header">
-        <h2 id="inspectorTitle">Memory &amp; Workspace</h2>
+        <h2 id="inspectorTitle">Tasks, Memory &amp; Workspace</h2>
         <button class="btn-icon" id="closeInspectorBtn" type="button" aria-label="Close">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
             <path d="M18 6L6 18M6 6l12 12"/>
@@ -193,6 +193,10 @@
         </button>
       </div>
       <div class="modal-body inspector-body">
+        <div class="inspector-section">
+          <div class="inspector-heading">Tasks</div>
+          <div class="inspector-list" id="tasksList"></div>
+        </div>
         <div class="inspector-section">
           <div class="inspector-heading">Persistent Memory</div>
           <div class="inspector-list" id="memoryList"></div>
