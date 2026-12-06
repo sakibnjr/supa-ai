@@ -1,0 +1,320 @@
+import { AGENT_TOOLS, executeTool } from "./tools.ts";
+import { formatMemoryContext } from "./memory.ts";
+import type {
+  AgentStreamEvent,
+  AgentStreamRequest,
+  ChatMessage,
+  ToolCall,
+} from "./types.ts";
+
+const MAX_AGENT_STEPS = 6;
+
+const DEFAULT_SYSTEM_PROMPT = `You are Supa AI, a capable, direct, autonomous AI agent running on Qwen3-8B.
+You have access to real tools: live web search (web_search), webpage fetching (fetch_url), sandboxed JavaScript execution (run_code), workspace file tools (write_file, read_file, list_files), persistent long-term memory (save_memory, recall_memory), and real clock time (get_current_time).
+Rules:
+- When a user asks for current info, a URL, math/code verification, files, or to remember something, ACTUALLY call the appropriate tool instead of guessing or pretending.
+- Never claim you checked a URL or ran code unless you actually called the tool and saw its result.
+- Keep final answers clear, concise, and grounded in tool outputs.`;
+
+export function extractThinkingAndReply(text: string): {
+  thinking: string;
+  reply: string;
+  isThinking: boolean;
+} {
+  const openIdx = text.search(/<think>/i);
+  if (openIdx === -1) {
+    return {
+      thinking: "",
+      reply: text.replace(/<\/think>/gi, "").trim(),
+      isThinking: false,
+    };
+  }
+  const afterOpen = text.slice(openIdx + 7);
+  const closeIdx = afterOpen.search(/<\/think>/i);
+  if (closeIdx !== -1) {
+    const thinking = afterOpen.slice(0, closeIdx).trim();
+    const beforeOpen = text.slice(0, openIdx).trim();
+    const afterClose = afterOpen.slice(closeIdx + 8).trim();
+    return {
+      thinking,
+      reply: [beforeOpen, afterClose].filter(Boolean).join("\n\n").trim(),
+      isThinking: false,
+    };
+  }
+  return {
+    thinking: afterOpen.trim(),
+    reply: text.slice(0, openIdx).trim(),
+    isThinking: true,
+  };
+}
+
+function parseToolArgs(raw: Record<string, unknown> | string): Record<string, unknown> {
+  if (raw && typeof raw === "object") return raw;
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+interface OllamaTurnResult {
+  reply: string;
+  thinking: string;
+  isThinking: boolean;
+  toolCalls: ToolCall[];
+  tokensPerSec: number | null;
+}
+
+async function streamSingleOllamaTurn(
+  endpoint: string,
+  model: string,
+  messages: ChatMessage[],
+  enableThinking: boolean,
+  enableTools: boolean,
+  startedAt: number,
+  getFirstTokenAt: () => number | null,
+  setFirstTokenAt: (t: number) => void,
+  emit: (event: AgentStreamEvent) => void,
+  signal: AbortSignal
+): Promise<OllamaTurnResult> {
+  const body: Record<string, unknown> = {
+    model,
+    messages,
+    stream: true,
+    think: Boolean(enableThinking),
+    keep_alive: "30m",
+    options: {
+      temperature: 0.7,
+      top_p: 0.9,
+      num_predict: 1200,
+    },
+  };
+
+  if (enableTools) {
+    body.tools = AGENT_TOOLS;
+  }
+
+  const upstream = await fetch(`${endpoint}/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    signal,
+    body: JSON.stringify(body),
+  });
+
+  if (!upstream.ok || !upstream.body) {
+    const errText = await upstream.text().catch(() => "");
+    throw new Error(`Ollama error (${upstream.status}): ${errText.slice(0, 200)}`);
+  }
+
+  const reader = upstream.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let accReply = "";
+  let accThinking = "";
+  const toolCalls: ToolCall[] = [];
+  let tokensPerSec: number | null = null;
+
+  const processLine = (line: string): void => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let obj: Record<string, unknown>;
+    try {
+      obj = JSON.parse(trimmed) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+
+    if (typeof obj.error === "string") {
+      throw new Error(obj.error);
+    }
+
+    const msg = (obj.message || {}) as Record<string, unknown>;
+
+    if (Array.isArray(msg.tool_calls)) {
+      for (const tc of msg.tool_calls as ToolCall[]) {
+        if (tc?.function?.name) {
+          toolCalls.push(tc);
+        }
+      }
+    }
+
+    let emittedChange = false;
+    if (typeof msg.thinking === "string" && msg.thinking.length > 0) {
+      if (!getFirstTokenAt()) setFirstTokenAt(Date.now());
+      accThinking += msg.thinking;
+      emittedChange = true;
+    }
+    if (typeof msg.content === "string" && msg.content.length > 0) {
+      if (!getFirstTokenAt()) setFirstTokenAt(Date.now());
+      accReply += msg.content;
+      emittedChange = true;
+    }
+
+    if (emittedChange && toolCalls.length === 0) {
+      let finalThinking = accThinking;
+      let finalReply = accReply;
+      let isThinking = Boolean(accThinking && !accReply);
+      if (!accThinking && /<think>/i.test(accReply)) {
+        const parsed = extractThinkingAndReply(accReply);
+        finalThinking = parsed.thinking;
+        finalReply = parsed.reply;
+        isThinking = parsed.isThinking;
+      }
+      emit({
+        type: "delta",
+        reply: finalReply,
+        thinking: finalThinking,
+        isThinking,
+        ttftMs: getFirstTokenAt() ? getFirstTokenAt()! - startedAt : null,
+        durationMs: Date.now() - startedAt,
+      });
+    }
+
+    if (obj.done === true && typeof obj.eval_count === "number" && typeof obj.eval_duration === "number" && obj.eval_duration > 0) {
+      tokensPerSec = Number((obj.eval_count / (obj.eval_duration / 1e9)).toFixed(1));
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop() || "";
+    for (const line of lines) processLine(line);
+  }
+  if (buffer.trim()) processLine(buffer.trim());
+
+  let finalThinking = accThinking;
+  let finalReply = accReply;
+  let isThinking = Boolean(accThinking && !accReply);
+  if (!accThinking && /<think>/i.test(accReply)) {
+    const parsed = extractThinkingAndReply(accReply);
+    finalThinking = parsed.thinking;
+    finalReply = parsed.reply;
+    isThinking = parsed.isThinking;
+  }
+
+  return {
+    reply: finalReply,
+    thinking: finalThinking,
+    isThinking,
+    toolCalls,
+    tokensPerSec,
+  };
+}
+
+export async function runAgentStream(
+  req: AgentStreamRequest,
+  endpoint: string,
+  model: string,
+  emit: (event: AgentStreamEvent) => void,
+  signal: AbortSignal
+): Promise<void> {
+  const startedAt = Date.now();
+  let firstTokenAt: number | null = null;
+  const enableTools = req.enableTools !== false;
+  const enableThinking = Boolean(req.enableThinking);
+
+  const customSystem = req.systemPrompt?.trim();
+  const baseSystem = customSystem || DEFAULT_SYSTEM_PROMPT;
+  const memoryBlock = enableTools ? formatMemoryContext() : "";
+
+  const messages: ChatMessage[] = [
+    { role: "system", content: baseSystem + memoryBlock },
+  ];
+
+  if (Array.isArray(req.history)) {
+    for (const m of req.history.slice(-20)) {
+      if (m && (m.role === "user" || m.role === "assistant") && m.content) {
+        messages.push({ role: m.role, content: String(m.content) });
+      }
+    }
+  }
+  messages.push({ role: "user", content: req.message });
+
+  let totalToolCalls = 0;
+  let lastReply = "";
+  let lastThinking = "";
+  let lastIsThinking = false;
+  let lastTokPerSec: number | null = null;
+
+  for (let step = 0; step < MAX_AGENT_STEPS; step++) {
+    const allowToolsThisStep = enableTools && step < MAX_AGENT_STEPS - 1;
+
+    const turn = await streamSingleOllamaTurn(
+      endpoint,
+      model,
+      messages,
+      enableThinking,
+      allowToolsThisStep,
+      startedAt,
+      () => firstTokenAt,
+      (t) => { firstTokenAt = t; },
+      emit,
+      signal
+    );
+
+    lastReply = turn.reply;
+    lastThinking = turn.thinking;
+    lastIsThinking = turn.isThinking;
+    if (turn.tokensPerSec !== null) lastTokPerSec = turn.tokensPerSec;
+
+    if (!turn.toolCalls.length) {
+      break;
+    }
+
+    messages.push({
+      role: "assistant",
+      content: turn.reply || "",
+      tool_calls: turn.toolCalls,
+    });
+
+    for (const call of turn.toolCalls) {
+      const toolId = call.id || `tool_${Date.now()}_${totalToolCalls}`;
+      const toolName = call.function.name;
+      const toolArgs = parseToolArgs(call.function.arguments);
+      totalToolCalls += 1;
+
+      emit({
+        type: "tool_start",
+        id: toolId,
+        name: toolName,
+        args: toolArgs,
+      });
+
+      const result = await executeTool(toolName, toolArgs);
+
+      emit({
+        type: "tool_end",
+        id: toolId,
+        name: toolName,
+        args: toolArgs,
+        ok: result.ok,
+        output: result.output,
+        durationMs: result.durationMs,
+      });
+
+      messages.push({
+        role: "tool",
+        tool_name: toolName,
+        content: result.output,
+      });
+    }
+  }
+
+  emit({
+    type: "done",
+    reply: lastReply,
+    thinking: lastThinking,
+    truncatedThinking: lastIsThinking && !lastReply,
+    ttftMs: firstTokenAt ? firstTokenAt - startedAt : null,
+    durationMs: Date.now() - startedAt,
+    tokensPerSec: lastTokPerSec,
+    toolCount: totalToolCalls,
+  });
+}

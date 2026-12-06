@@ -1,18 +1,21 @@
 {
   "name": "supa-ai",
-  "version": "1.0.0",
-  "description": "Localhost web UI for running uncensored Qwen3-8B on Google Colab via Gradio API",
-  "main": "server.js",
+  "version": "2.0.0",
+  "description": "TypeScript autonomous AI agent & minimal localhost studio powered by Qwen3-8B on Google Colab (Ollama CUDA + Cloudflare Tunnel)",
+  "type": "module",
+  "main": "src/server.ts",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node --watch server.js"
+    "start": "node src/server.ts",
+    "dev": "node --watch src/server.ts",
+    "test": "node --test tests/agent.test.ts"
   },
   "keywords": [
-    "qwen",
+    "ai-agent",
+    "typescript",
+    "qwen3",
+    "ollama",
     "colab",
-    "gradio",
-    "ai-chat",
-    "localhost"
+    "tool-calling"
   ],
   "license": "MIT"
 }

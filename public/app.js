@@ -1,20 +1,24 @@
 const STORAGE_CHATS_KEY = "supa_ai_chats_v1";
 const STORAGE_ENDPOINT_KEY = "supa_ai_endpoint_v1";
 const STORAGE_THINK_KEY = "supa_ai_think_mode_v1";
+const STORAGE_TOOLS_KEY = "supa_ai_tools_mode_v1";
+const STORAGE_SYSTEM_KEY = "supa_ai_system_prompt_v1";
 
 const STARTERS = [
-  "Explain how 4-bit NF4 quantization works on a 15GB GPU",
-  "Write a clean Node.js SSE streaming server with zero dependencies",
-  "Bangla te ekta choto sci-fi story likho Dhaka 2099 niye",
-  "Compare REST, GraphQL, and tRPC for a small TypeScript team",
+  "Search the web for the latest Node.js LTS version and summarize it",
+  "Calculate the first 15 Fibonacci numbers using run_code and save them to fib.txt",
+  "Remember that my name is Sakib and I prefer TypeScript for backend projects",
+  "Check what time it is right now and list files in my agent workspace",
 ];
 
 const state = {
   chats: [],
   activeChatId: null,
   endpoint: "",
-  modelName: "Qwen3-8B",
+  systemPrompt: "",
   enableThinking: false,
+  enableTools: true,
+  attachments: [],
   isGenerating: false,
   abortController: null,
 };
@@ -25,11 +29,12 @@ const menuBtn = document.getElementById("menuBtn");
 const chatList = document.getElementById("chatList");
 const newChatBtn = document.getElementById("newChatBtn");
 const clearChatBtn = document.getElementById("clearChatBtn");
-const refreshHealthBtn = document.getElementById("refreshHealthBtn");
+const exportChatBtn = document.getElementById("exportChatBtn");
 const statusDot = document.getElementById("statusDot");
 const statusText = document.getElementById("statusText");
 const latencyBadge = document.getElementById("latencyBadge");
-const modelNameLabel = document.getElementById("modelNameLabel");
+const agentSubLabel = document.getElementById("agentSubLabel");
+const toolsToggleBtn = document.getElementById("toolsToggleBtn");
 const modeFastBtn = document.getElementById("modeFastBtn");
 const modeThinkBtn = document.getElementById("modeThinkBtn");
 const messagesViewport = document.getElementById("messagesViewport");
@@ -38,14 +43,25 @@ const chatForm = document.getElementById("chatForm");
 const promptInput = document.getElementById("promptInput");
 const sendBtn = document.getElementById("sendBtn");
 const stopBtn = document.getElementById("stopBtn");
+const attachBtn = document.getElementById("attachBtn");
+const fileInput = document.getElementById("fileInput");
+const attachmentBar = document.getElementById("attachmentBar");
 
 const settingsModal = document.getElementById("settingsModal");
 const openSettingsBtn = document.getElementById("openSettingsBtn");
 const closeSettingsBtn = document.getElementById("closeSettingsBtn");
 const endpointInput = document.getElementById("endpointInput");
+const systemPromptInput = document.getElementById("systemPromptInput");
 const testEndpointBtn = document.getElementById("testEndpointBtn");
 const saveSettingsBtn = document.getElementById("saveSettingsBtn");
 const testResult = document.getElementById("testResult");
+
+const inspectorModal = document.getElementById("inspectorModal");
+const openInspectorBtn = document.getElementById("openInspectorBtn");
+const closeInspectorBtn = document.getElementById("closeInspectorBtn");
+const inspectorCount = document.getElementById("inspectorCount");
+const memoryList = document.getElementById("memoryList");
+const workspaceList = document.getElementById("workspaceList");
 
 function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -234,6 +250,31 @@ function renderSidebar() {
   }
 }
 
+function renderAttachments() {
+  if (state.attachments.length === 0) {
+    attachmentBar.classList.add("hidden");
+    attachmentBar.innerHTML = "";
+    return;
+  }
+  attachmentBar.classList.remove("hidden");
+  attachmentBar.innerHTML = "";
+  state.attachments.forEach((att, idx) => {
+    const chip = document.createElement("div");
+    chip.className = "attachment-chip";
+    chip.innerHTML = `<span>${escapeHtml(att.name)}</span>`;
+    const rm = document.createElement("button");
+    rm.type = "button";
+    rm.className = "attachment-remove";
+    rm.textContent = "×";
+    rm.onclick = () => {
+      state.attachments.splice(idx, 1);
+      renderAttachments();
+    };
+    chip.appendChild(rm);
+    attachmentBar.appendChild(chip);
+  });
+}
+
 function renderMessages() {
   const chat = getActiveChat();
   messagesContainer.innerHTML = "";
@@ -243,7 +284,7 @@ function renderMessages() {
     welcome.className = "welcome";
     welcome.innerHTML = `
       <h1>Supa AI</h1>
-      <p>Local interface for Qwen3-8B running on Google Colab. Text-only model — no live web browsing.</p>
+      <p>Autonomous Qwen3-8B agent with web search, URL fetch, sandboxed code execution, workspace files, and persistent memory.</p>
       <div class="starter-list"></div>
     `;
     const list = welcome.querySelector(".starter-list");
@@ -271,6 +312,14 @@ function renderMessages() {
   scrollToBottom();
 }
 
+function formatArgPreview(args) {
+  if (!args || typeof args !== "object") return "";
+  const vals = Object.values(args).filter((v) => v !== undefined && v !== "");
+  if (vals.length === 0) return "";
+  const str = String(vals[0]).replace(/\s+/g, " ");
+  return str.length > 52 ? str.slice(0, 52) + "…" : str;
+}
+
 function buildMessageElement(msg) {
   const row = document.createElement("div");
   row.className = `message-row ${msg.role}`;
@@ -279,9 +328,62 @@ function buildMessageElement(msg) {
   body.className = "message-body" + (msg.error ? " error" : "");
 
   if (msg.role === "user") {
-    body.textContent = msg.content;
+    body.textContent = msg.displayContent || msg.content;
     row.appendChild(body);
     return row;
+  }
+
+  // Tool execution cards
+  if (Array.isArray(msg.tools) && msg.tools.length > 0) {
+    const trace = document.createElement("div");
+    trace.className = "tool-trace";
+
+    for (const tool of msg.tools) {
+      const card = document.createElement("details");
+      card.className = "tool-card";
+      const summary = document.createElement("summary");
+
+      const left = document.createElement("span");
+      left.className = "tool-card-left";
+
+      const dot = document.createElement("span");
+      dot.className =
+        "tool-dot" + (tool.running ? " running" : tool.ok === false ? " err" : "");
+
+      const nameEl = document.createElement("span");
+      nameEl.className = "tool-name";
+      nameEl.textContent = tool.name;
+
+      const argEl = document.createElement("span");
+      argEl.className = "tool-arg-preview";
+      const preview = formatArgPreview(tool.args);
+      argEl.textContent = preview ? `(${preview})` : "()";
+
+      left.append(dot, nameEl, argEl);
+
+      const dur = document.createElement("span");
+      dur.className = "tool-duration";
+      dur.textContent = tool.running
+        ? "running..."
+        : tool.durationMs != null
+          ? `${tool.durationMs}ms`
+          : "";
+
+      summary.append(left, dur);
+      card.appendChild(summary);
+
+      const detail = document.createElement("div");
+      detail.className = "tool-detail";
+      const argsJson = JSON.stringify(tool.args || {}, null, 2);
+      detail.textContent = tool.running
+        ? `Input:\n${argsJson}\n\nExecuting...`
+        : `Input:\n${argsJson}\n\nOutput:\n${tool.output || "(empty)"}`;
+      card.appendChild(detail);
+
+      trace.appendChild(card);
+    }
+
+    body.appendChild(trace);
   }
 
   if (msg.thinking) {
@@ -289,11 +391,7 @@ function buildMessageElement(msg) {
     details.className = "think-box";
     if (msg.isThinking || msg.truncatedThinking) details.open = true;
     const summary = document.createElement("summary");
-    summary.textContent = msg.isThinking
-      ? "Reasoning"
-      : msg.truncatedThinking
-        ? "Reasoning (stopped at token limit)"
-        : "Reasoning";
+    summary.textContent = msg.isThinking ? "Reasoning" : "Reasoning";
     const content = document.createElement("div");
     content.className = "think-content";
     content.textContent = msg.thinking;
@@ -316,14 +414,8 @@ function buildMessageElement(msg) {
       });
     });
     body.appendChild(mdWrap);
-  } else if (msg.truncatedThinking) {
-    const note = document.createElement("div");
-    note.className = "md-body";
-    note.innerHTML = "<p><em>Reached token limit during reasoning. Switch to Direct mode for immediate answers.</em></p>";
-    body.appendChild(note);
   }
 
-  // Clear generation status footer (always shows whether still streaming or completely done)
   if (!msg.error) {
     const footer = document.createElement("div");
     footer.className = "msg-footer";
@@ -332,9 +424,16 @@ function buildMessageElement(msg) {
     status.className = "state-pill";
 
     if (msg.loading || msg.streaming) {
-      status.innerHTML = `<span class="state-dot active"></span><span>${msg.loading ? "Generating..." : "Streaming..."}</span>`;
+      const activeTool = (msg.tools || []).find((t) => t.running);
+      const label = activeTool
+        ? `Running ${activeTool.name}...`
+        : msg.loading
+          ? "Thinking..."
+          : "Streaming...";
+      status.innerHTML = `<span class="state-dot active"></span><span>${escapeHtml(label)}</span>`;
     } else {
       const parts = ["Done"];
+      if (msg.toolCount > 0) parts.push(`${msg.toolCount} tool${msg.toolCount > 1 ? "s" : ""}`);
       if (msg.tokensPerSec) parts.push(`${msg.tokensPerSec} tok/s`);
       if (msg.ttftMs) parts.push(`${(msg.ttftMs / 1000).toFixed(2)}s TTFT`);
       if (msg.durationMs) parts.push(`${(msg.durationMs / 1000).toFixed(1)}s`);
@@ -382,29 +481,44 @@ function setGenerating(active) {
 function updateModeButtons() {
   modeFastBtn.classList.toggle("active", !state.enableThinking);
   modeThinkBtn.classList.toggle("active", state.enableThinking);
+  toolsToggleBtn.classList.toggle("active", state.enableTools);
+  agentSubLabel.textContent = state.enableTools ? "Agent · 9 tools" : "Chat · Tools off";
 }
 
 async function sendMessage() {
   if (state.isGenerating) return;
-  const text = promptInput.value.trim();
-  if (!text) return;
+  const rawText = promptInput.value.trim();
+  if (!rawText && state.attachments.length === 0) return;
+
+  let fullMessage = rawText;
+  let displayContent = rawText;
+  if (state.attachments.length > 0) {
+    const fileNames = state.attachments.map((a) => `[Attached: ${a.name}]`).join(" ");
+    displayContent = rawText ? `${fileNames}\n${rawText}` : fileNames;
+    const fileBlocks = state.attachments
+      .map((a) => `--- File: ${a.name} ---\n${a.content}\n--- End File ---`)
+      .join("\n\n");
+    fullMessage = rawText ? `${rawText}\n\n${fileBlocks}` : fileBlocks;
+    state.attachments = [];
+    renderAttachments();
+  }
 
   const chat = getActiveChat();
   if (chat.messages.length === 0) {
-    chat.title = text.slice(0, 36) + (text.length > 36 ? "…" : "");
+    chat.title = (rawText || displayContent).slice(0, 36) + ((rawText || displayContent).length > 36 ? "…" : "");
     renderSidebar();
   }
 
-  // Capture prior conversation turns before appending the new message
   const history = chat.messages
     .filter((m) => !m.error && !m.loading && m.content)
     .map((m) => ({ role: m.role, content: m.content }));
 
-  chat.messages.push({ role: "user", content: text });
+  chat.messages.push({ role: "user", content: fullMessage, displayContent });
   const pendingMsg = {
     role: "assistant",
     content: "",
     thinking: "",
+    tools: [],
     loading: true,
     streaming: true,
   };
@@ -415,7 +529,6 @@ async function sendMessage() {
   autoResizeTextarea();
   renderMessages();
 
-  // Keep reference to the single active assistant node for 60fps incremental updates
   let activeRow = messagesContainer.lastElementChild;
   let rafId = null;
   const scheduleStreamPaint = () => {
@@ -439,10 +552,12 @@ async function sendMessage() {
       headers: { "Content-Type": "application/json" },
       signal: state.abortController.signal,
       body: JSON.stringify({
-        message: text,
+        message: fullMessage,
         history,
         endpoint: state.endpoint,
         enableThinking: state.enableThinking,
+        enableTools: state.enableTools,
+        systemPrompt: state.systemPrompt,
       }),
     });
 
@@ -465,33 +580,60 @@ async function sendMessage() {
       for (const chunk of chunks) {
         const line = chunk.trim();
         if (!line.startsWith("data:")) continue;
-        const payload = JSON.parse(line.slice(5).trim());
-        if (payload.error) throw new Error(payload.error);
+        const ev = JSON.parse(line.slice(5).trim());
 
-        pendingMsg.loading = false;
-        pendingMsg.content = payload.reply || "";
-        pendingMsg.thinking = payload.thinking || "";
-        pendingMsg.isThinking = Boolean(payload.isThinking);
-        pendingMsg.truncatedThinking = Boolean(payload.truncatedThinking);
-        pendingMsg.ttftMs = payload.ttftMs || pendingMsg.ttftMs;
-        pendingMsg.durationMs = payload.durationMs || pendingMsg.durationMs;
-        pendingMsg.tokensPerSec = payload.tokensPerSec || pendingMsg.tokensPerSec;
-        pendingMsg.streaming = !payload.done;
-        scheduleStreamPaint();
+        if (ev.type === "error") {
+          throw new Error(ev.error || "Agent error");
+        } else if (ev.type === "tool_start") {
+          pendingMsg.tools.push({
+            id: ev.id,
+            name: ev.name,
+            args: ev.args,
+            running: true,
+          });
+          scheduleStreamPaint();
+        } else if (ev.type === "tool_end") {
+          const t = pendingMsg.tools.find((x) => x.id === ev.id);
+          if (t) {
+            t.running = false;
+            t.ok = ev.ok;
+            t.output = ev.output;
+            t.durationMs = ev.durationMs;
+          }
+          scheduleStreamPaint();
+        } else if (ev.type === "delta") {
+          pendingMsg.loading = false;
+          pendingMsg.content = ev.reply || "";
+          pendingMsg.thinking = ev.thinking || "";
+          pendingMsg.isThinking = Boolean(ev.isThinking);
+          pendingMsg.ttftMs = ev.ttftMs || pendingMsg.ttftMs;
+          pendingMsg.durationMs = ev.durationMs || pendingMsg.durationMs;
+          scheduleStreamPaint();
+        } else if (ev.type === "done") {
+          pendingMsg.loading = false;
+          pendingMsg.streaming = false;
+          pendingMsg.isThinking = false;
+          pendingMsg.content = ev.reply || pendingMsg.content;
+          pendingMsg.thinking = ev.thinking || pendingMsg.thinking;
+          pendingMsg.truncatedThinking = Boolean(ev.truncatedThinking);
+          pendingMsg.ttftMs = ev.ttftMs || pendingMsg.ttftMs;
+          pendingMsg.durationMs = ev.durationMs || pendingMsg.durationMs;
+          pendingMsg.tokensPerSec = ev.tokensPerSec || pendingMsg.tokensPerSec;
+          pendingMsg.toolCount = ev.toolCount || pendingMsg.tools.length;
+        }
       }
     }
 
     pendingMsg.loading = false;
     pendingMsg.streaming = false;
     pendingMsg.isThinking = false;
+    refreshInspectorCounts();
   } catch (err) {
     pendingMsg.loading = false;
     pendingMsg.streaming = false;
     pendingMsg.isThinking = false;
     if (err.name === "AbortError") {
-      if (!pendingMsg.content && !pendingMsg.thinking) {
-        pendingMsg.content = "Stopped.";
-      }
+      if (!pendingMsg.content && !pendingMsg.thinking) pendingMsg.content = "Stopped.";
     } else {
       pendingMsg.error = true;
       pendingMsg.content = `Connection error: ${err.message}`;
@@ -525,19 +667,85 @@ async function checkHealth(endpointToCheck = state.endpoint) {
     } else {
       statusDot.className = "status-dot offline";
       statusText.textContent = "Offline";
-      latencyBadge.textContent = "";
       return data;
     }
   } catch {
     statusDot.className = "status-dot offline";
     statusText.textContent = "Offline";
-    latencyBadge.textContent = "";
     return { online: false };
   }
 }
 
+async function refreshInspectorCounts() {
+  try {
+    const [memRes, wsRes] = await Promise.all([
+      fetch("/api/memory").then((r) => r.json()),
+      fetch("/api/workspace").then((r) => r.json()),
+    ]);
+    const total = (memRes.memories?.length || 0) + (wsRes.files?.length || 0);
+    inspectorCount.textContent = String(total);
+    return { memories: memRes.memories || [], files: wsRes.files || [] };
+  } catch {
+    return { memories: [], files: [] };
+  }
+}
+
+async function openInspector() {
+  inspectorModal.classList.remove("hidden");
+  const { memories, files } = await refreshInspectorCounts();
+
+  memoryList.innerHTML = "";
+  if (memories.length === 0) {
+    memoryList.innerHTML = `<div class="inspector-empty">No saved memories yet. Ask the agent to remember something.</div>`;
+  } else {
+    for (const m of memories) {
+      const row = document.createElement("div");
+      row.className = "inspector-row";
+      row.innerHTML = `<div class="inspector-row-main"><div class="inspector-key">${escapeHtml(m.key)}</div><div class="inspector-val">${escapeHtml(m.value)}</div></div>`;
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "btn-ghost";
+      del.textContent = "Delete";
+      del.onclick = async () => {
+        await fetch(`/api/memory/${encodeURIComponent(m.key)}`, { method: "DELETE" });
+        openInspector();
+      };
+      row.appendChild(del);
+      memoryList.appendChild(row);
+    }
+  }
+
+  workspaceList.innerHTML = "";
+  if (files.length === 0) {
+    workspaceList.innerHTML = `<div class="inspector-empty">No files created yet in agent_workspace/.</div>`;
+  } else {
+    for (const f of files) {
+      const row = document.createElement("div");
+      row.className = "inspector-row";
+      row.innerHTML = `<div class="inspector-row-main"><div class="inspector-key">${escapeHtml(f.name)}</div><div class="inspector-val">${f.size} bytes</div></div>`;
+      workspaceList.appendChild(row);
+    }
+  }
+}
+
+function exportActiveChat() {
+  const chat = getActiveChat();
+  if (!chat || chat.messages.length === 0) return;
+  const md = chat.messages
+    .map((m) => `### ${m.role === "user" ? "User" : "Supa AI"}\n\n${m.displayContent || m.content}\n`)
+    .join("\n---\n\n");
+  const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${chat.title.replace(/[^a-z0-9]+/gi, "-").toLowerCase() || "chat"}.md`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 function openSettings() {
   endpointInput.value = state.endpoint;
+  systemPromptInput.value = state.systemPrompt;
   testResult.className = "test-result hidden";
   settingsModal.classList.remove("hidden");
   endpointInput.focus();
@@ -552,6 +760,7 @@ function closeMobileSidebar() {
   sidebarBackdrop.classList.remove("open");
 }
 
+// Listeners
 chatForm.addEventListener("submit", (e) => {
   e.preventDefault();
   sendMessage();
@@ -567,6 +776,23 @@ promptInput.addEventListener("keydown", (e) => {
 
 stopBtn.addEventListener("click", () => {
   if (state.abortController) state.abortController.abort();
+});
+
+attachBtn.addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", async () => {
+  const file = fileInput.files?.[0];
+  if (!file) return;
+  const text = await file.text();
+  state.attachments.push({ name: file.name, content: text.slice(0, 24000) });
+  fileInput.value = "";
+  renderAttachments();
+  promptInput.focus();
+});
+
+toolsToggleBtn.addEventListener("click", () => {
+  state.enableTools = !state.enableTools;
+  localStorage.setItem(STORAGE_TOOLS_KEY, state.enableTools ? "1" : "0");
+  updateModeButtons();
 });
 
 modeFastBtn.addEventListener("click", () => {
@@ -596,11 +822,20 @@ clearChatBtn.addEventListener("click", () => {
   renderMessages();
 });
 
-refreshHealthBtn.addEventListener("click", () => checkHealth());
+exportChatBtn.addEventListener("click", exportActiveChat);
 openSettingsBtn.addEventListener("click", openSettings);
 closeSettingsBtn.addEventListener("click", closeSettings);
 settingsModal.addEventListener("click", (e) => {
   if (e.target === settingsModal) closeSettings();
+});
+
+openInspectorBtn.addEventListener("click", () => {
+  openInspector();
+  closeMobileSidebar();
+});
+closeInspectorBtn.addEventListener("click", () => inspectorModal.classList.add("hidden"));
+inspectorModal.addEventListener("click", (e) => {
+  if (e.target === inspectorModal) inspectorModal.classList.add("hidden");
 });
 
 testEndpointBtn.addEventListener("click", async () => {
@@ -624,6 +859,8 @@ saveSettingsBtn.addEventListener("click", () => {
     localStorage.setItem(STORAGE_ENDPOINT_KEY, next);
     checkHealth(next);
   }
+  state.systemPrompt = systemPromptInput.value.trim();
+  localStorage.setItem(STORAGE_SYSTEM_KEY, state.systemPrompt);
   closeSettings();
 });
 
@@ -631,24 +868,24 @@ menuBtn.addEventListener("click", () => {
   sidebar.classList.toggle("open");
   sidebarBackdrop.classList.toggle("open");
 });
-
 sidebarBackdrop.addEventListener("click", closeMobileSidebar);
 
 async function init() {
   state.enableThinking = localStorage.getItem(STORAGE_THINK_KEY) === "1";
+  const savedTools = localStorage.getItem(STORAGE_TOOLS_KEY);
+  state.enableTools = savedTools === null ? true : savedTools === "1";
+  state.systemPrompt = localStorage.getItem(STORAGE_SYSTEM_KEY) || "";
   updateModeButtons();
 
   loadChats();
   renderSidebar();
   renderMessages();
+  refreshInspectorCounts();
 
   try {
     const cfg = await fetch("/api/config").then((r) => r.json());
     const savedEndpoint = localStorage.getItem(STORAGE_ENDPOINT_KEY);
     state.endpoint = savedEndpoint || cfg.defaultEndpoint;
-    if (cfg.modelName) {
-      modelNameLabel.textContent = "Qwen3-8B";
-    }
     const health = await checkHealth(state.endpoint);
     if (!health.online && cfg.defaultEndpoint && state.endpoint !== cfg.defaultEndpoint) {
       state.endpoint = cfg.defaultEndpoint;

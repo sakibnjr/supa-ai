@@ -25,7 +25,11 @@
       <nav class="chat-list" id="chatList" aria-label="Conversations"></nav>
 
       <div class="sidebar-footer">
-        <button class="status-trigger" id="openSettingsBtn" type="button" title="Configure Colab endpoint">
+        <button class="sidebar-link" id="openInspectorBtn" type="button">
+          <span>Memory &amp; Files</span>
+          <span class="sidebar-badge" id="inspectorCount">0</span>
+        </button>
+        <button class="status-trigger" id="openSettingsBtn" type="button" title="Settings & Endpoint">
           <span class="status-left">
             <span class="status-dot" id="statusDot"></span>
             <span class="status-text" id="statusText">Connecting</span>
@@ -48,18 +52,23 @@
           </button>
           <span class="model-title" id="modelNameLabel">Qwen3-8B</span>
           <span class="model-divider">/</span>
-          <span class="model-sub">Colab T4 · Text only</span>
+          <span class="model-sub" id="agentSubLabel">Agent · 9 tools</span>
         </div>
 
         <div class="topbar-right">
+          <button type="button" class="toggle-chip active" id="toolsToggleBtn" title="Toggle autonomous agent tools">
+            <span class="chip-dot"></span>
+            <span>Tools</span>
+          </button>
           <div class="segmented" role="group" aria-label="Generation mode">
             <button type="button" class="seg-btn active" id="modeFastBtn">Direct</button>
             <button type="button" class="seg-btn" id="modeThinkBtn">Reason</button>
           </div>
-          <button class="btn-icon" id="refreshHealthBtn" type="button" title="Ping Colab">
+          <button class="btn-icon" id="exportChatBtn" type="button" title="Export chat as Markdown">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-              <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
-              <polyline points="21 3 21 9 15 9"/>
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
             </svg>
           </button>
           <button class="btn-icon" id="clearChatBtn" type="button" title="Clear chat">
@@ -77,35 +86,49 @@
       </section>
 
       <footer class="composer-wrap">
-        <form class="composer" id="chatForm">
-          <textarea
-            id="promptInput"
-            rows="1"
-            placeholder="Ask anything..."
-            autocomplete="off"
-          ></textarea>
-          <div class="composer-right">
-            <button class="btn-send" id="sendBtn" type="submit" aria-label="Send">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                <path d="M12 19V5M5 12l7-7 7 7"/>
+        <div class="composer-shell">
+          <div class="attachment-bar hidden" id="attachmentBar"></div>
+          <form class="composer" id="chatForm">
+            <input
+              type="file"
+              id="fileInput"
+              class="hidden"
+              accept=".txt,.md,.js,.ts,.tsx,.jsx,.py,.json,.csv,.html,.css,.sql,.yml,.yaml,.log"
+            />
+            <button class="btn-icon" id="attachBtn" type="button" title="Attach text or code file" aria-label="Attach file">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
               </svg>
             </button>
-            <button class="btn-stop hidden" id="stopBtn" type="button" aria-label="Stop">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-                <rect x="4" y="4" width="16" height="16" rx="2"/>
-              </svg>
-            </button>
-          </div>
-        </form>
+            <textarea
+              id="promptInput"
+              rows="1"
+              placeholder="Ask anything — search web, run code, manage files, remember facts..."
+              autocomplete="off"
+            ></textarea>
+            <div class="composer-right">
+              <button class="btn-send" id="sendBtn" type="submit" aria-label="Send">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <path d="M12 19V5M5 12l7-7 7 7"/>
+                </svg>
+              </button>
+              <button class="btn-stop hidden" id="stopBtn" type="button" aria-label="Stop">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+                  <rect x="4" y="4" width="16" height="16" rx="2"/>
+                </svg>
+              </button>
+            </div>
+          </form>
+        </div>
       </footer>
     </main>
   </div>
 
-  <!-- Minimal Settings Modal -->
+  <!-- Settings Modal -->
   <div class="modal-overlay hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
     <div class="modal-card">
       <div class="modal-header">
-        <h2 id="settingsTitle">Colab Endpoint</h2>
+        <h2 id="settingsTitle">Agent Settings</h2>
         <button class="btn-icon" id="closeSettingsBtn" type="button" aria-label="Close">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
             <path d="M18 6L6 18M6 6l12 12"/>
@@ -113,19 +136,49 @@
         </button>
       </div>
       <div class="modal-body">
-        <label class="field-label" for="endpointInput">Tunnel URL (Cloudflare or Gradio)</label>
+        <label class="field-label" for="endpointInput">Colab Ollama Tunnel URL</label>
         <input
           id="endpointInput"
           class="text-input"
           type="url"
           placeholder="https://xxxx.trycloudflare.com"
         />
-        <p class="field-help">Paste the <code>*.trycloudflare.com</code> (Ollama) or <code>*.gradio.live</code> URL from Colab.</p>
+        <label class="field-label" for="systemPromptInput" style="margin-top: 8px;">Custom System Prompt (optional)</label>
+        <textarea
+          id="systemPromptInput"
+          class="text-area-input"
+          rows="3"
+          placeholder="Leave blank to use default autonomous agent instructions..."
+        ></textarea>
         <div class="test-result hidden" id="testResult"></div>
       </div>
       <div class="modal-footer">
         <button class="btn-ghost" id="testEndpointBtn" type="button">Test</button>
         <button class="btn-solid" id="saveSettingsBtn" type="button">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Memory & Workspace Inspector Modal -->
+  <div class="modal-overlay hidden" id="inspectorModal" role="dialog" aria-modal="true" aria-labelledby="inspectorTitle">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 id="inspectorTitle">Memory &amp; Workspace</h2>
+        <button class="btn-icon" id="closeInspectorBtn" type="button" aria-label="Close">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M18 6L6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body inspector-body">
+        <div class="inspector-section">
+          <div class="inspector-heading">Persistent Memory</div>
+          <div class="inspector-list" id="memoryList"></div>
+        </div>
+        <div class="inspector-section">
+          <div class="inspector-heading">Agent Workspace Files (<code>agent_workspace/</code>)</div>
+          <div class="inspector-list" id="workspaceList"></div>
+        </div>
       </div>
     </div>
   </div>

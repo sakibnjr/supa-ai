@@ -1,0 +1,239 @@
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { runAgentStream } from "./agent.ts";
+import { AGENT_TOOLS, listWorkspaceFiles } from "./tools.ts";
+import { listMemories, deleteMemory } from "./memory.ts";
+import type { AgentStreamEvent, AgentStreamRequest, HealthResult } from "./types.ts";
+
+const PORT = Number(process.env.PORT) || 3003;
+const HOST = process.env.HOST || "127.0.0.1";
+const DEFAULT_ENDPOINT_URL = (
+  process.env.ENDPOINT_URL ||
+  process.env.GRADIO_URL ||
+  "https://doctor-estate-clay-mechanical.trycloudflare.com"
+).replace(/\/+$/, "");
+const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "huihui_ai/qwen3-abliterated:8b";
+const PUBLIC_DIR = path.resolve(process.cwd(), "public");
+
+const MIME_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+};
+
+function normalizeEndpoint(raw: string | null | undefined): string {
+  if (!raw || typeof raw !== "string") return DEFAULT_ENDPOINT_URL;
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  if (!/^https?:\/\//i.test(trimmed)) return DEFAULT_ENDPOINT_URL;
+  return trimmed;
+}
+
+function sendJson(res: http.ServerResponse, statusCode: number, payload: unknown): void {
+  res.writeHead(statusCode, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+  });
+  res.end(JSON.stringify(payload));
+}
+
+function readJsonBody<T>(req: http.IncomingMessage): Promise<T> {
+  return new Promise((resolve, reject) => {
+    let data = "";
+    req.on("data", (chunk: Buffer) => {
+      data += chunk.toString("utf8");
+      if (data.length > 4 * 1024 * 1024) {
+        reject(new Error("Request body too large"));
+        req.destroy();
+      }
+    });
+    req.on("end", () => {
+      if (!data) return resolve({} as T);
+      try {
+        resolve(JSON.parse(data) as T);
+      } catch {
+        reject(new Error("Invalid JSON body"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+async function pingEndpoint(endpoint: string): Promise<HealthResult> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 7000);
+  try {
+    const t1 = Date.now();
+    const r1 = await fetch(`${endpoint}/api/version`, { signal: controller.signal });
+    if (!r1.ok && r1.status >= 500) {
+      return { online: false, endpoint, error: `HTTP ${r1.status}` };
+    }
+    const ms1 = Date.now() - t1;
+
+    const t2 = Date.now();
+    const r2 = await fetch(`${endpoint}/api/version`, { signal: controller.signal });
+    const ms2 = Date.now() - t2;
+
+    return {
+      online: r2.ok || r2.status < 500,
+      endpoint,
+      backend: "ollama",
+      latencyMs: Math.min(ms1, ms2),
+    };
+  } catch (err) {
+    const message = err instanceof Error ? (err.name === "AbortError" ? "Timed out" : err.message) : String(err);
+    return { online: false, endpoint, error: message };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function serveStatic(reqPath: string, res: http.ServerResponse): void {
+  const cleanPath = reqPath === "/" ? "/index.html" : reqPath;
+  const fullPath = path.normalize(path.join(PUBLIC_DIR, cleanPath));
+  if (!fullPath.startsWith(PUBLIC_DIR)) {
+    res.writeHead(403);
+    res.end("Forbidden");
+    return;
+  }
+  fs.readFile(fullPath, (err, content) => {
+    if (err) {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Not Found");
+      return;
+    }
+    const ext = path.extname(fullPath).toLowerCase();
+    res.writeHead(200, {
+      "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
+      "Cache-Control": "no-cache",
+    });
+    res.end(content);
+  });
+}
+
+export function createServer(): http.Server {
+  return http.createServer(async (req, res) => {
+    const method = req.method || "GET";
+    const url = new URL(req.url || "/", `http://${req.headers.host || `localhost:${PORT}`}`);
+
+    if (method === "GET" && url.pathname === "/api/config") {
+      return sendJson(res, 200, {
+        defaultEndpoint: DEFAULT_ENDPOINT_URL,
+        modelName: "Qwen3-8B",
+        ollamaModel: OLLAMA_MODEL,
+        backend: "ollama",
+        toolCount: AGENT_TOOLS.length,
+      });
+    }
+
+    if (method === "GET" && url.pathname === "/api/health") {
+      const endpoint = normalizeEndpoint(url.searchParams.get("endpoint"));
+      return sendJson(res, 200, await pingEndpoint(endpoint));
+    }
+
+    if (method === "GET" && url.pathname === "/api/tools") {
+      return sendJson(
+        res,
+        200,
+        AGENT_TOOLS.map((t) => ({
+          name: t.function.name,
+          description: t.function.description,
+        }))
+      );
+    }
+
+    if (method === "GET" && url.pathname === "/api/memory") {
+      return sendJson(res, 200, { memories: listMemories() });
+    }
+
+    if (method === "DELETE" && url.pathname.startsWith("/api/memory/")) {
+      const key = decodeURIComponent(url.pathname.slice("/api/memory/".length));
+      const deleted = deleteMemory(key);
+      return sendJson(res, deleted ? 200 : 404, { deleted, key });
+    }
+
+    if (method === "GET" && url.pathname === "/api/workspace") {
+      return sendJson(res, 200, { files: listWorkspaceFiles() });
+    }
+
+    if (method === "POST" && url.pathname === "/api/chat/stream") {
+      const controller = new AbortController();
+      res.on("close", () => {
+        if (!res.writableEnded) controller.abort();
+      });
+
+      try {
+        const body = await readJsonBody<AgentStreamRequest>(req);
+        const message = typeof body.message === "string" ? body.message.trim() : "";
+        if (!message) {
+          return sendJson(res, 400, { error: "Message is required" });
+        }
+
+        const endpoint = normalizeEndpoint(body.endpoint);
+
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          Connection: "keep-alive",
+          "X-Accel-Buffering": "no",
+        });
+
+        const emit = (event: AgentStreamEvent): void => {
+          if (!res.writableEnded) {
+            res.write(`data: ${JSON.stringify(event)}\n\n`);
+          }
+        };
+
+        await runAgentStream(
+          { ...body, message },
+          endpoint,
+          OLLAMA_MODEL,
+          emit,
+          controller.signal
+        );
+
+        if (!res.writableEnded) res.end();
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") {
+          if (!res.writableEnded) res.end();
+          return;
+        }
+        const message = err instanceof Error ? err.message : String(err);
+        if (!res.headersSent) {
+          return sendJson(res, 502, { error: message });
+        }
+        if (!res.writableEnded) {
+          res.write(`data: ${JSON.stringify({ type: "error", error: message })}\n\n`);
+          res.end();
+        }
+      }
+      return;
+    }
+
+    if (method === "GET" && url.pathname === "/favicon.ico") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    if (method === "GET") {
+      return serveStatic(url.pathname, res);
+    }
+
+    res.writeHead(405);
+    res.end("Method Not Allowed");
+  });
+}
+
+if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, "/")}`) {
+  const server = createServer();
+  server.listen(PORT, HOST, () => {
+    console.log(`Supa AI Agent (TypeScript) running at http://localhost:${PORT}`);
+    console.log(`Default Colab Ollama endpoint: ${DEFAULT_ENDPOINT_URL}`);
+    console.log(`Loaded ${AGENT_TOOLS.length} agent tools`);
+  });
+}
