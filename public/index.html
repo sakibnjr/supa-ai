@@ -42,7 +42,7 @@
     <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 
     <!-- Main Canvas -->
-    <main class="main">
+    <main class="main is-empty" id="mainArea">
       <header class="topbar">
         <div class="topbar-left">
           <button class="btn-icon mobile-only" id="menuBtn" type="button" aria-label="Toggle sidebar">
@@ -56,14 +56,6 @@
         </div>
 
         <div class="topbar-right">
-          <button type="button" class="toggle-chip active" id="toolsToggleBtn" title="Toggle autonomous agent tools">
-            <span class="chip-dot"></span>
-            <span>Tools</span>
-          </button>
-          <div class="segmented" role="group" aria-label="Generation mode">
-            <button type="button" class="seg-btn active" id="modeFastBtn">Direct</button>
-            <button type="button" class="seg-btn" id="modeThinkBtn">Reason</button>
-          </div>
           <button class="btn-icon" id="exportChatBtn" type="button" title="Export chat as Markdown">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
@@ -81,11 +73,18 @@
         </div>
       </header>
 
+      <!-- Active Chat Stream (hidden when empty) -->
       <section class="messages-viewport" id="messagesViewport">
         <div class="messages-container" id="messagesContainer"></div>
       </section>
 
-      <footer class="composer-wrap">
+      <!-- Greeting + Centered Composer (ChatGPT-style empty state; drops to bottom during active chat) -->
+      <div class="composer-region" id="composerRegion">
+        <div class="hero-greeting" id="heroGreeting">
+          <h1 class="greeting-title" id="greetingTitle">What can I help with?</h1>
+          <p class="greeting-sub" id="greetingSub">Autonomous Qwen3-8B agent · web search, code execution, files &amp; memory</p>
+        </div>
+
         <div class="composer-shell">
           <div class="attachment-bar hidden" id="attachmentBar"></div>
           <form class="composer" id="chatForm">
@@ -95,32 +94,55 @@
               class="hidden"
               accept=".txt,.md,.js,.ts,.tsx,.jsx,.py,.json,.csv,.html,.css,.sql,.yml,.yaml,.log"
             />
-            <button class="btn-icon" id="attachBtn" type="button" title="Attach text or code file" aria-label="Attach file">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
-              </svg>
-            </button>
             <textarea
               id="promptInput"
               rows="1"
-              placeholder="Ask anything — search web, run code, manage files, remember facts..."
+              placeholder="Ask anything"
               autocomplete="off"
             ></textarea>
-            <div class="composer-right">
-              <button class="btn-send" id="sendBtn" type="submit" aria-label="Send">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                  <path d="M12 19V5M5 12l7-7 7 7"/>
-                </svg>
-              </button>
-              <button class="btn-stop hidden" id="stopBtn" type="button" aria-label="Stop">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-                  <rect x="4" y="4" width="16" height="16" rx="2"/>
-                </svg>
-              </button>
+            <div class="composer-toolbar">
+              <div class="composer-tools-left">
+                <button class="composer-pill-btn" id="attachBtn" type="button" title="Attach text or code file">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                    <path d="M12 5v14M5 12h14"/>
+                  </svg>
+                </button>
+                <button type="button" class="composer-pill-btn active" id="toolsToggleBtn" title="Toggle autonomous agent tools">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <circle cx="12" cy="12" r="9"/>
+                    <path d="M3.6 9h16.8M3.6 15h16.8M12 3a14.5 14.5 0 0 0 0 18M12 3a14.5 14.5 0 0 1 0 18"/>
+                  </svg>
+                  <span>Agent</span>
+                </button>
+                <button type="button" class="composer-pill-btn" id="reasonToggleBtn" title="Toggle step-by-step reasoning">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2h6c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"/>
+                  </svg>
+                  <span>Reason</span>
+                </button>
+              </div>
+              <div class="composer-tools-right">
+                <button class="btn-send" id="sendBtn" type="submit" aria-label="Send">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+                    <path d="M12 19V5M5 12l7-7 7 7"/>
+                  </svg>
+                </button>
+                <button class="btn-stop hidden" id="stopBtn" type="button" aria-label="Stop">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+                    <rect x="4" y="4" width="16" height="16" rx="2"/>
+                  </svg>
+                </button>
+              </div>
             </div>
           </form>
         </div>
-      </footer>
+
+        <!-- ChatGPT-style Quick Task Pills + Dynamic Suggestions -->
+        <div class="task-dock" id="taskDock">
+          <div class="task-pills" id="taskPills"></div>
+          <div class="task-suggestions hidden" id="taskSuggestions"></div>
+        </div>
+      </div>
     </main>
   </div>
 

@@ -4,18 +4,66 @@ const STORAGE_THINK_KEY = "supa_ai_think_mode_v1";
 const STORAGE_TOOLS_KEY = "supa_ai_tools_mode_v1";
 const STORAGE_SYSTEM_KEY = "supa_ai_system_prompt_v1";
 
-const STARTERS = [
-  "Search the web for the latest Node.js LTS version and summarize it",
-  "Calculate the first 15 Fibonacci numbers using run_code and save them to fib.txt",
-  "Remember that my name is Sakib and I prefer TypeScript for backend projects",
-  "Check what time it is right now and list files in my agent workspace",
+const TASK_CATEGORIES = [
+  {
+    id: "search",
+    label: "Search web",
+    icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>`,
+    suggestions: [
+      "Search the web for the latest Node.js LTS release and key features",
+      "Look up today's top AI & open-source model news and summarize in 4 bullets",
+      "Find the current TypeScript version and its most useful recent features",
+    ],
+  },
+  {
+    id: "code",
+    label: "Write & run code",
+    icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`,
+    suggestions: [
+      "Use run_code to compute the first 20 Fibonacci numbers and save them to fib.txt",
+      "Write and test a JavaScript function that benchmarks sorting 50,000 random numbers",
+      "Use run_code to calculate compound interest on $10,000 at 8% over 10 years",
+    ],
+  },
+  {
+    id: "url",
+    label: "Read webpage",
+    icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`,
+    suggestions: [
+      "Fetch https://example.com and summarize its contents",
+      "Fetch https://nodejs.org/en and list the main highlights",
+      "Fetch a webpage URL and extract the key takeaways",
+    ],
+  },
+  {
+    id: "files",
+    label: "Workspace",
+    icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`,
+    suggestions: [
+      "List all files currently in my agent workspace and summarize them",
+      "Create a clean project roadmap in agent_workspace/roadmap.md",
+      "Read calc.txt from my workspace and double the value inside it",
+    ],
+  },
+  {
+    id: "memory",
+    label: "Memory",
+    icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2a7 7 0 0 0-7 7c0 2.6 1.4 4.8 3.5 6v2.5a1.5 1.5 0 0 0 1.5 1.5h4a1.5 1.5 0 0 0 1.5-1.5V15c2.1-1.2 3.5-3.4 3.5-6a7 7 0 0 0-7-7z"/><path d="M9 22h6"/></svg>`,
+    suggestions: [
+      "Recall everything you remember about me from persistent memory",
+      "Remember that my name is Sakib and I build web & AI projects",
+      "Check what time it is right now and plan my next 3 hours",
+    ],
+  },
 ];
 
 const state = {
   chats: [],
   activeChatId: null,
+  activeTaskId: null,
   endpoint: "",
   systemPrompt: "",
+  userName: "",
   enableThinking: false,
   enableTools: true,
   attachments: [],
@@ -23,6 +71,7 @@ const state = {
   abortController: null,
 };
 
+const mainArea = document.getElementById("mainArea");
 const sidebar = document.getElementById("sidebar");
 const sidebarBackdrop = document.getElementById("sidebarBackdrop");
 const menuBtn = document.getElementById("menuBtn");
@@ -35,8 +84,10 @@ const statusText = document.getElementById("statusText");
 const latencyBadge = document.getElementById("latencyBadge");
 const agentSubLabel = document.getElementById("agentSubLabel");
 const toolsToggleBtn = document.getElementById("toolsToggleBtn");
-const modeFastBtn = document.getElementById("modeFastBtn");
-const modeThinkBtn = document.getElementById("modeThinkBtn");
+const reasonToggleBtn = document.getElementById("reasonToggleBtn");
+const greetingTitle = document.getElementById("greetingTitle");
+const taskPills = document.getElementById("taskPills");
+const taskSuggestions = document.getElementById("taskSuggestions");
 const messagesViewport = document.getElementById("messagesViewport");
 const messagesContainer = document.getElementById("messagesContainer");
 const chatForm = document.getElementById("chatForm");
@@ -74,6 +125,53 @@ function escapeHtml(str) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+function updateGreeting() {
+  const hour = new Date().getHours();
+  const timeGreeting =
+    hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  greetingTitle.textContent = state.userName
+    ? `${timeGreeting}, ${state.userName}`
+    : `${timeGreeting}. What can I help with?`;
+}
+
+function renderTaskDock() {
+  taskPills.innerHTML = "";
+  for (const cat of TASK_CATEGORIES) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "task-pill" + (state.activeTaskId === cat.id ? " active" : "");
+    btn.innerHTML = `${cat.icon}<span>${escapeHtml(cat.label)}</span>`;
+    btn.onclick = () => {
+      state.activeTaskId = state.activeTaskId === cat.id ? null : cat.id;
+      renderTaskDock();
+    };
+    taskPills.appendChild(btn);
+  }
+
+  const activeCat = TASK_CATEGORIES.find((c) => c.id === state.activeTaskId);
+  if (!activeCat) {
+    taskSuggestions.classList.add("hidden");
+    taskSuggestions.innerHTML = "";
+    return;
+  }
+
+  taskSuggestions.classList.remove("hidden");
+  taskSuggestions.innerHTML = "";
+  for (const prompt of activeCat.suggestions) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "suggestion-row";
+    row.innerHTML = `<span>${escapeHtml(prompt)}</span><span class="suggestion-arrow">→</span>`;
+    row.onclick = () => {
+      state.activeTaskId = null;
+      promptInput.value = prompt;
+      autoResizeTextarea();
+      sendMessage();
+    };
+    taskSuggestions.appendChild(row);
+  }
 }
 
 function sanitizeThinkTags(msg) {
@@ -201,10 +299,12 @@ function createNewChat(render = true) {
   const chat = { id: uid(), title: "New chat", messages: [], createdAt: Date.now() };
   state.chats.unshift(chat);
   state.activeChatId = chat.id;
+  state.activeTaskId = null;
   saveChats();
   if (render) {
     renderSidebar();
     renderMessages();
+    renderTaskDock();
     promptInput.focus();
   }
 }
@@ -277,30 +377,13 @@ function renderAttachments() {
 
 function renderMessages() {
   const chat = getActiveChat();
+  const isEmpty = !chat || chat.messages.length === 0;
+  mainArea.classList.toggle("is-empty", isEmpty);
   messagesContainer.innerHTML = "";
 
-  if (!chat || chat.messages.length === 0) {
-    const welcome = document.createElement("div");
-    welcome.className = "welcome";
-    welcome.innerHTML = `
-      <h1>Supa AI</h1>
-      <p>Autonomous Qwen3-8B agent with web search, URL fetch, sandboxed code execution, workspace files, and persistent memory.</p>
-      <div class="starter-list"></div>
-    `;
-    const list = welcome.querySelector(".starter-list");
-    for (const prompt of STARTERS) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "starter-row";
-      btn.innerHTML = `<span>${escapeHtml(prompt)}</span><span class="starter-arrow">→</span>`;
-      btn.onclick = () => {
-        promptInput.value = prompt;
-        autoResizeTextarea();
-        sendMessage();
-      };
-      list.appendChild(btn);
-    }
-    messagesContainer.appendChild(welcome);
+  if (isEmpty) {
+    updateGreeting();
+    renderTaskDock();
     return;
   }
 
@@ -333,7 +416,6 @@ function buildMessageElement(msg) {
     return row;
   }
 
-  // Tool execution cards
   if (Array.isArray(msg.tools) && msg.tools.length > 0) {
     const trace = document.createElement("div");
     trace.className = "tool-trace";
@@ -391,7 +473,7 @@ function buildMessageElement(msg) {
     details.className = "think-box";
     if (msg.isThinking || msg.truncatedThinking) details.open = true;
     const summary = document.createElement("summary");
-    summary.textContent = msg.isThinking ? "Reasoning" : "Reasoning";
+    summary.textContent = "Reasoning";
     const content = document.createElement("div");
     content.className = "think-content";
     content.textContent = msg.thinking;
@@ -468,7 +550,7 @@ function scrollToBottom() {
 
 function autoResizeTextarea() {
   promptInput.style.height = "auto";
-  promptInput.style.height = Math.min(promptInput.scrollHeight, 180) + "px";
+  promptInput.style.height = Math.min(promptInput.scrollHeight, 200) + "px";
 }
 
 function setGenerating(active) {
@@ -479,9 +561,8 @@ function setGenerating(active) {
 }
 
 function updateModeButtons() {
-  modeFastBtn.classList.toggle("active", !state.enableThinking);
-  modeThinkBtn.classList.toggle("active", state.enableThinking);
   toolsToggleBtn.classList.toggle("active", state.enableTools);
+  reasonToggleBtn.classList.toggle("active", state.enableThinking);
   agentSubLabel.textContent = state.enableTools ? "Agent · 9 tools" : "Chat · Tools off";
 }
 
@@ -682,9 +763,16 @@ async function refreshInspectorCounts() {
       fetch("/api/memory").then((r) => r.json()),
       fetch("/api/workspace").then((r) => r.json()),
     ]);
-    const total = (memRes.memories?.length || 0) + (wsRes.files?.length || 0);
-    inspectorCount.textContent = String(total);
-    return { memories: memRes.memories || [], files: wsRes.files || [] };
+    const memories = memRes.memories || [];
+    const files = wsRes.files || [];
+    inspectorCount.textContent = String(memories.length + files.length);
+
+    const nameMem = memories.find((m) => /name/i.test(m.key));
+    if (nameMem && nameMem.value) {
+      state.userName = nameMem.value.split(/\s+/)[0];
+      updateGreeting();
+    }
+    return { memories, files };
   } catch {
     return { memories: [], files: [] };
   }
@@ -795,15 +883,9 @@ toolsToggleBtn.addEventListener("click", () => {
   updateModeButtons();
 });
 
-modeFastBtn.addEventListener("click", () => {
-  state.enableThinking = false;
-  localStorage.setItem(STORAGE_THINK_KEY, "0");
-  updateModeButtons();
-});
-
-modeThinkBtn.addEventListener("click", () => {
-  state.enableThinking = true;
-  localStorage.setItem(STORAGE_THINK_KEY, "1");
+reasonToggleBtn.addEventListener("click", () => {
+  state.enableThinking = !state.enableThinking;
+  localStorage.setItem(STORAGE_THINK_KEY, state.enableThinking ? "1" : "0");
   updateModeButtons();
 });
 
@@ -817,6 +899,7 @@ clearChatBtn.addEventListener("click", () => {
   if (!chat) return;
   chat.messages = [];
   chat.title = "New chat";
+  state.activeTaskId = null;
   saveChats();
   renderSidebar();
   renderMessages();
