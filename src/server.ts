@@ -248,6 +248,11 @@ export function createServer(): http.Server {
           Connection: "keep-alive",
           "X-Accel-Buffering": "no",
         });
+        // Flush headers immediately and keep Heroku's router alive during cold model loads / image gen
+        res.write(": connected\n\n");
+        const keepalive = setInterval(() => {
+          if (!res.writableEnded) res.write(": ping\n\n");
+        }, 10000);
 
         const emit = (event: AgentStreamEvent): void => {
           if (!res.writableEnded) {
@@ -255,13 +260,17 @@ export function createServer(): http.Server {
           }
         };
 
-        await runAgentStream(
-          { ...body, message },
-          endpoint,
-          OLLAMA_MODEL,
-          emit,
-          controller.signal
-        );
+        try {
+          await runAgentStream(
+            { ...body, message },
+            endpoint,
+            OLLAMA_MODEL,
+            emit,
+            controller.signal
+          );
+        } finally {
+          clearInterval(keepalive);
+        }
 
         if (!res.writableEnded) res.end();
       } catch (err) {
