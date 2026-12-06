@@ -6,13 +6,12 @@ const ROOT = process.cwd();
 const DIST = path.join(ROOT, "dist");
 const DIST_PUBLIC = path.join(DIST, "public");
 
-async function build(): Promise<void> {
+async function build() {
   const startedAt = Date.now();
 
   fs.rmSync(DIST, { recursive: true, force: true });
   fs.mkdirSync(DIST_PUBLIC, { recursive: true });
 
-  // 1. Bundle TypeScript backend -> dist/server.mjs
   await esbuild.build({
     entryPoints: [path.join(ROOT, "src", "server.ts")],
     outfile: path.join(DIST, "server.mjs"),
@@ -25,7 +24,6 @@ async function build(): Promise<void> {
     packages: "external",
   });
 
-  // 2. Bundle & minify frontend JS + CSS -> dist/public/
   await esbuild.build({
     entryPoints: [
       path.join(ROOT, "public", "app.js"),
@@ -39,7 +37,6 @@ async function build(): Promise<void> {
     sourcemap: true,
   });
 
-  // 3. Copy index.html -> dist/public/index.html
   fs.copyFileSync(
     path.join(ROOT, "public", "index.html"),
     path.join(DIST_PUBLIC, "index.html")

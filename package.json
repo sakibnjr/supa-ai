@@ -4,10 +4,13 @@
   "description": "TypeScript autonomous AI agent & minimal localhost studio powered by Qwen3-8B on Google Colab (Ollama CUDA + Cloudflare Tunnel)",
   "type": "module",
   "main": "src/server.ts",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "dev": "node --watch src/server.ts",
     "typecheck": "tsc --noEmit",
-    "build": "npm run typecheck && node scripts/build.ts",
+    "build": "npm run typecheck && node scripts/build.mjs",
     "start": "node dist/server.mjs",
     "start:dev": "node src/server.ts",
     "test": "node --test tests/agent.test.ts"
