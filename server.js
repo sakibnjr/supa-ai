@@ -7,7 +7,7 @@ const HOST = process.env.HOST || "127.0.0.1";
 const DEFAULT_ENDPOINT_URL = (
   process.env.ENDPOINT_URL ||
   process.env.GRADIO_URL ||
-  "https://cinema-victorian-mlb-membrane.trycloudflare.com"
+  "https://stored-expiration-pregnancy-demo.trycloudflare.com"
 ).replace(/\/+$/, "");
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "huihui_ai/qwen3-abliterated:8b";
 const MODEL_LABEL = "Qwen3-8B";

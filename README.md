@@ -43,7 +43,7 @@ MODEL = "huihui_ai/qwen3-abliterated:8b"
 subprocess.run(["ollama", "pull", MODEL], check=True)
 
 cf = subprocess.Popen(
-    ["cloudflared", "tunnel", "--url", "http://127.0.0.1:11434", "--protocol", "http2", "--no-autoupdate"],
+    ["cloudflared", "tunnel", "--url", "http://127.0.0.1:11434", "--http-host-header=localhost:11434", "--protocol", "http2", "--no-autoupdate"],
     stdout=subprocess.PIPE,
     stderr=subprocess.STDOUT,
     text=True,
