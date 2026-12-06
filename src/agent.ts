@@ -301,7 +301,15 @@ export async function runAgentStream(
         args: toolArgs,
       });
 
-      const result = await executeTool(toolName, toolArgs);
+      const result = await executeTool(toolName, toolArgs, (percent, stage) => {
+        emit({
+          type: "tool_progress",
+          id: toolId,
+          name: toolName,
+          percent,
+          stage,
+        });
+      });
 
       emit({
         type: "tool_end",

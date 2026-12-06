@@ -14,7 +14,7 @@ export const WORKSPACE_DIR = path.resolve(process.cwd(), "agent_workspace");
 export const IMAGES_DIR = path.join(WORKSPACE_DIR, "images");
 
 let activeImageEndpoint = (
-  process.env.IMAGE_ENDPOINT_URL || "https://expression-glad-extending-threatening.trycloudflare.com"
+  process.env.IMAGE_ENDPOINT_URL || "https://edgar-fairfield-mailing-angle.trycloudflare.com"
 ).replace(/\/+$/, "");
 
 let configuredComputeUnits = Number(process.env.COLAB_COMPUTE_UNITS || 0);
@@ -551,7 +551,8 @@ async function runGenerateImage(
   model?: string,
   width?: number,
   height?: number,
-  steps?: number
+  steps?: number,
+  onProgress?: (percent: number, stage: string) => void
 ): Promise<string> {
   const cleanPrompt = prompt.trim();
   if (!cleanPrompt) throw new Error("Image prompt is required");
@@ -567,6 +568,8 @@ async function runGenerateImage(
   const defaultSteps = selectedModel === "chroma" ? 10 : 4;
   const numSteps = Math.min(Math.max(Number(steps) || defaultSteps, 4), 20);
 
+  onProgress?.(5, "Starting image generation...");
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 180000);
   try {
@@ -580,6 +583,7 @@ async function runGenerateImage(
         width: w,
         height: h,
         steps: numSteps,
+        stream: true,
       }),
     });
 
@@ -588,14 +592,62 @@ async function runGenerateImage(
       throw new Error(`Image server HTTP ${res.status}: ${errText.slice(0, 180)}`);
     }
 
-    const data = (await res.json()) as {
+    const contentType = res.headers.get("content-type") || "";
+    let data: {
       image_base64?: string;
       duration_ms?: number;
       model?: string;
       error?: string;
-    };
+    } = {};
+
+    if (contentType.includes("ndjson") && res.body) {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split(/\r?\n/);
+        buf = lines.pop() || "";
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          let obj: Record<string, unknown>;
+          try {
+            obj = JSON.parse(trimmed) as Record<string, unknown>;
+          } catch {
+            continue;
+          }
+          if (typeof obj.error === "string") throw new Error(obj.error);
+          if (typeof obj.percent === "number") {
+            onProgress?.(
+              Math.min(100, Math.max(0, Math.round(obj.percent))),
+              typeof obj.stage === "string" ? obj.stage : "Generating..."
+            );
+          }
+          if (obj.done === true || typeof obj.image_base64 === "string") {
+            data = obj as typeof data;
+          }
+        }
+      }
+      if (buf.trim()) {
+        try {
+          const obj = JSON.parse(buf.trim()) as typeof data;
+          if (obj.error) throw new Error(obj.error);
+          if (obj.image_base64) data = obj;
+        } catch (e) {
+          if (e instanceof Error && e.message !== "Unexpected end of JSON input") throw e;
+        }
+      }
+    } else {
+      data = (await res.json()) as typeof data;
+    }
+
     if (data.error) throw new Error(data.error);
     if (!data.image_base64) throw new Error("Image server did not return image_base64");
+
+    onProgress?.(100, "Finalizing PNG...");
 
     fs.mkdirSync(IMAGES_DIR, { recursive: true });
     const filename = `img_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}.png`;
@@ -845,7 +897,8 @@ export const AGENT_TOOLS: ToolDefinition[] = [
 
 export async function executeTool(
   name: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  onProgress?: (percent: number, stage: string) => void
 ): Promise<ToolExecutionResult> {
   const startedAt = Date.now();
   try {
@@ -956,7 +1009,8 @@ export async function executeTool(
           typeof args.model === "string" ? args.model : undefined,
           typeof args.width === "number" ? args.width : undefined,
           typeof args.height === "number" ? args.height : undefined,
-          typeof args.steps === "number" ? args.steps : undefined
+          typeof args.steps === "number" ? args.steps : undefined,
+          onProgress
         );
         break;
       }

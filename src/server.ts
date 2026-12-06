@@ -22,7 +22,7 @@ const HOST = process.env.HOST || (process.env.PORT ? "0.0.0.0" : "127.0.0.1");
 const DEFAULT_ENDPOINT_URL = (
   process.env.ENDPOINT_URL ||
   process.env.GRADIO_URL ||
-  "https://interactions-instructions-exec-rugby.trycloudflare.com"
+  "https://bone-behalf-seats-roberts.trycloudflare.com"
 ).replace(/\/+$/, "");
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "huihui_ai/qwen3.6-abliterated:35b";
 const CURRENT_FILE = fileURLToPath(import.meta.url);

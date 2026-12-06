@@ -454,6 +454,23 @@ function buildMessageElement(msg) {
     trace.className = "tool-trace";
 
     for (const tool of msg.tools) {
+      // While generate_image is running, render the ChatGPT-style % progress card instead of a duplicate "running..." card
+      if (tool.name === "generate_image" && tool.running) {
+        const pct = typeof tool.percent === "number" ? tool.percent : 5;
+        const stage = tool.stage || "Creating image...";
+        const pCard = document.createElement("div");
+        pCard.className = "img-progress-card";
+        pCard.innerHTML = `
+          <div class="img-progress-canvas">
+            <div class="img-progress-pct">${pct}%</div>
+            <div class="img-progress-track"><div class="img-progress-fill" style="width:${pct}%"></div></div>
+            <div class="img-progress-stage">${escapeHtml(stage)}</div>
+          </div>
+        `;
+        trace.appendChild(pCard);
+        continue;
+      }
+
       const card = document.createElement("details");
       card.className = "tool-card";
       const summary = document.createElement("summary");
@@ -546,7 +563,9 @@ function buildMessageElement(msg) {
     }
   }
 
-  if (!msg.error) {
+  const hasRunningTool = Array.isArray(msg.tools) && msg.tools.some((t) => t.running);
+
+  if (!msg.error && !hasRunningTool) {
     const footer = document.createElement("div");
     footer.className = "msg-footer";
 
@@ -554,12 +573,7 @@ function buildMessageElement(msg) {
     status.className = "state-pill";
 
     if (msg.loading || msg.streaming) {
-      const activeTool = (msg.tools || []).find((t) => t.running);
-      const label = activeTool
-        ? `Running ${activeTool.name}...`
-        : msg.loading
-          ? "Thinking..."
-          : "Streaming...";
+      const label = msg.loading ? "Thinking..." : "Streaming...";
       status.innerHTML = `<span class="state-dot active"></span><span>${escapeHtml(label)}</span>`;
     } else {
       const parts = ["Done"];
@@ -720,7 +734,16 @@ async function sendMessage() {
             name: ev.name,
             args: ev.args,
             running: true,
+            percent: ev.name === "generate_image" ? 5 : undefined,
+            stage: ev.name === "generate_image" ? "Starting image generation..." : undefined,
           });
+          scheduleStreamPaint();
+        } else if (ev.type === "tool_progress") {
+          const t = pendingMsg.tools.find((x) => x.id === ev.id);
+          if (t) {
+            t.percent = ev.percent;
+            t.stage = ev.stage;
+          }
           scheduleStreamPaint();
         } else if (ev.type === "tool_end") {
           const t = pendingMsg.tools.find((x) => x.id === ev.id);

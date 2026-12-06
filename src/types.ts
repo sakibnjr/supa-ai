@@ -76,6 +76,13 @@ export type AgentStreamEvent =
       args: Record<string, unknown>;
     }
   | {
+      type: "tool_progress";
+      id: string;
+      name: string;
+      percent: number;
+      stage: string;
+    }
+  | {
       type: "tool_end";
       id: string;
       name: string;

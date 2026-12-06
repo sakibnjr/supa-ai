@@ -821,6 +821,63 @@ html, body {
   color: var(--text);
 }
 
+.img-progress-card {
+  margin: 12px 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--sidebar-bg);
+  max-width: 420px;
+}
+
+.img-progress-canvas {
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  background: linear-gradient(120deg, #121212 25%, #1c1c1c 50%, #121212 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.8s infinite linear;
+}
+
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.img-progress-pct {
+  font-family: var(--font-mono);
+  font-size: 28px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  color: var(--text);
+}
+
+.img-progress-track {
+  width: 72%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.img-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--text);
+  transition: width 0.35s ease;
+}
+
+.img-progress-stage {
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
 .stream-cursor {
   display: inline-block;
   width: 6px;
