@@ -417,18 +417,14 @@ async function sendMessage() {
 
   // Keep reference to the single active assistant node for 60fps incremental updates
   let activeRow = messagesContainer.lastElementChild;
-  let rafScheduled = false;
+  let rafId = null;
   const scheduleStreamPaint = () => {
-    if (rafScheduled) return;
-    rafScheduled = true;
-    requestAnimationFrame(() => {
-      rafScheduled = false;
+    if (rafId !== null) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = null;
+      if (!activeRow || activeRow.parentNode !== messagesContainer) return;
       const nextRow = buildMessageElement(pendingMsg);
-      if (activeRow && activeRow.parentNode === messagesContainer) {
-        messagesContainer.replaceChild(nextRow, activeRow);
-      } else {
-        messagesContainer.appendChild(nextRow);
-      }
+      messagesContainer.replaceChild(nextRow, activeRow);
       activeRow = nextRow;
       scrollToBottom();
     });
@@ -501,6 +497,10 @@ async function sendMessage() {
       pendingMsg.content = `Connection error: ${err.message}`;
     }
   } finally {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
     state.abortController = null;
     setGenerating(false);
     saveChats();
