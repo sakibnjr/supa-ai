@@ -5,8 +5,8 @@ import { deleteMemory, listMemories } from "../src/memory.ts";
 import { extractThinkingAndReply } from "../src/agent.ts";
 import { createServer } from "../src/server.ts";
 
-test("registers all 16 agent tools", () => {
-  assert.equal(AGENT_TOOLS.length, 16);
+test("registers all 23 agent tools", () => {
+  assert.equal(AGENT_TOOLS.length, 23);
   const names = AGENT_TOOLS.map((t) => t.function.name);
   for (const expected of [
     "get_current_time",
@@ -25,6 +25,13 @@ test("registers all 16 agent tools", () => {
     "summarize_csv",
     "generate_image",
     "get_colab_status",
+    "search_files",
+    "delete_file",
+    "move_file",
+    "http_request",
+    "query_json",
+    "create_plan",
+    "delete_memory",
   ]) {
     assert.ok(names.includes(expected), `Missing tool: ${expected}`);
   }
@@ -158,6 +165,170 @@ test("summarize_csv computes numeric stats on workspace CSV", async () => {
   assert.ok(res.output.includes("avg=20.00"));
 });
 
+test("search_files recursively greps workspace files and blocks path traversal", async () => {
+  await executeTool("write_file", {
+    path: "search_test/nested.txt",
+    content: "alpha line\nneedle_token_991 found here\nomega line",
+  });
+
+  const found = await executeTool("search_files", {
+    pattern: "needle_token_\\d+",
+    path: "search_test",
+  });
+  assert.equal(found.ok, true);
+  assert.ok(found.output.includes("search_test/nested.txt:2:"));
+
+  const blocked = await executeTool("search_files", { pattern: "foo", path: "../../src" });
+  assert.equal(blocked.ok, false);
+  assert.ok(blocked.output.includes("Access denied"));
+
+  await executeTool("delete_file", { path: "search_test/nested.txt" });
+});
+
+test("move_file and delete_file stay sandboxed inside agent_workspace", async () => {
+  await executeTool("write_file", { path: "move_src.txt", content: "move me" });
+
+  const moved = await executeTool("move_file", { from: "move_src.txt", to: "moved/dest.txt" });
+  assert.equal(moved.ok, true);
+
+  const readMoved = await executeTool("read_file", { path: "moved/dest.txt" });
+  assert.equal(readMoved.ok, true);
+  assert.equal(readMoved.output, "move me");
+
+  const blockedMove = await executeTool("move_file", { from: "moved/dest.txt", to: "../../evil.txt" });
+  assert.equal(blockedMove.ok, false);
+  assert.ok(blockedMove.output.includes("Access denied"));
+
+  const blockedDel = await executeTool("delete_file", { path: "../../package.json" });
+  assert.equal(blockedDel.ok, false);
+  assert.ok(blockedDel.output.includes("Access denied"));
+
+  const deleted = await executeTool("delete_file", { path: "moved/dest.txt" });
+  assert.equal(deleted.ok, true);
+
+  const readAfter = await executeTool("read_file", { path: "moved/dest.txt" });
+  assert.equal(readAfter.ok, false);
+});
+
+test("http_request blocks local/private SSRF and succeeds on public URL", async () => {
+  const localServer = createServer();
+  await new Promise<void>((resolve) => localServer.listen(0, "127.0.0.1", () => resolve()));
+  const addr = localServer.address();
+  assert.ok(addr && typeof addr === "object");
+
+  try {
+    const blocked = await executeTool("http_request", {
+      method: "GET",
+      url: `http://127.0.0.1:${addr.port}/api/config`,
+    });
+    assert.equal(blocked.ok, false);
+    assert.ok(blocked.output.includes("blocked"));
+
+    const blockedPrivate = await executeTool("http_request", {
+      method: "GET",
+      url: "http://192.168.1.1/",
+    });
+    assert.equal(blockedPrivate.ok, false);
+    assert.ok(blockedPrivate.output.includes("blocked"));
+  } finally {
+    await new Promise<void>((resolve) => localServer.close(() => resolve()));
+  }
+
+  const pub = await executeTool("http_request", {
+    method: "GET",
+    url: "https://example.com",
+    timeoutMs: 10000,
+  });
+  assert.equal(pub.ok, true);
+  assert.ok(pub.output.includes("HTTP 200"));
+  assert.ok(pub.output.includes("Example Domain"));
+});
+
+test("query_json traverses, filters, and keyword-searches workspace JSON safely", async () => {
+  await executeTool("write_file", {
+    path: "test_data.json",
+    content: JSON.stringify({
+      users: [
+        { name: "Alice", role: "admin", score: 42 },
+        { name: "Bob", role: "viewer", score: 15 },
+        { name: "Carol", role: "admin", score: 28 },
+      ],
+    }),
+  });
+
+  const admins = await executeTool("query_json", {
+    path: "test_data.json",
+    query: "$.users[role=admin].name",
+  });
+  assert.equal(admins.ok, true);
+  assert.deepEqual(JSON.parse(admins.output), ["Alice", "Carol"]);
+
+  const highScores = await executeTool("query_json", {
+    path: "test_data.json",
+    query: "users[score>=30].name",
+  });
+  assert.equal(highScores.ok, true);
+  assert.equal(JSON.parse(highScores.output), "Alice");
+
+  const kw = await executeTool("query_json", {
+    path: "test_data.json",
+    query: "viewer",
+  });
+  assert.equal(kw.ok, true);
+  assert.ok(kw.output.includes("viewer"));
+
+  const blocked = await executeTool("query_json", {
+    path: "../../package.json",
+    query: "$.name",
+  });
+  assert.equal(blocked.ok, false);
+
+  await executeTool("delete_file", { path: "test_data.json" });
+});
+
+test("create_plan handles create, list, advance, complete, and delete lifecycle", async () => {
+  const created = await executeTool("create_plan", {
+    action: "create",
+    title: "__test_plan__",
+    steps: ["Step one", "Step two"],
+  });
+  assert.equal(created.ok, true);
+  const idMatch = created.output.match(/\[([^\]]+)\]/);
+  if (!idMatch) assert.fail("Expected plan id in output");
+  const id = idMatch[1];
+
+  const listed = await executeTool("create_plan", { action: "list" });
+  assert.equal(listed.ok, true);
+  assert.ok(listed.output.includes("__test_plan__"));
+
+  const adv = await executeTool("create_plan", { action: "advance", id });
+  assert.equal(adv.ok, true);
+  assert.ok(adv.output.includes("1. [x] Step one"));
+  assert.ok(adv.output.includes("2. [ ] Step two"));
+
+  const comp = await executeTool("create_plan", { action: "complete", id });
+  assert.equal(comp.ok, true);
+  assert.ok(comp.output.includes("COMPLETED"));
+
+  const del = await executeTool("create_plan", { action: "delete", id });
+  assert.equal(del.ok, true);
+});
+
+test("delete_memory tool removes a saved memory entry", async () => {
+  const saved = await executeTool("save_memory", {
+    key: "__del_mem_test__",
+    value: "temporary value",
+  });
+  assert.equal(saved.ok, true);
+
+  const del = await executeTool("delete_memory", { key: "__del_mem_test__" });
+  assert.equal(del.ok, true);
+  assert.ok(del.output.includes("Deleted memory"));
+
+  const delAgain = await executeTool("delete_memory", { key: "__del_mem_test__" });
+  assert.equal(delAgain.ok, false);
+});
+
 test("HTTP server exposes config, tools, memory, tasks, and workspace APIs", async () => {
   const server = createServer();
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
@@ -167,10 +338,10 @@ test("HTTP server exposes config, tools, memory, tasks, and workspace APIs", asy
 
   try {
     const cfg = await fetch(`${base}/api/config`).then((r) => r.json());
-    assert.equal(cfg.toolCount, 16);
+    assert.equal(cfg.toolCount, 23);
 
     const tools = await fetch(`${base}/api/tools`).then((r) => r.json());
-    assert.equal(tools.length, 16);
+    assert.equal(tools.length, 23);
 
     const mem = await fetch(`${base}/api/memory`).then((r) => r.json());
     assert.ok(Array.isArray(mem.memories));

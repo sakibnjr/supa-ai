@@ -24,6 +24,7 @@ export interface ToolParameterSchema {
     {
       type: string;
       description: string;
+      items?: { type: string };
     }
   >;
   required: string[];
@@ -47,6 +48,20 @@ export interface ToolExecutionResult {
 export interface MemoryEntry {
   key: string;
   value: string;
+  updatedAt: string;
+}
+
+export interface PlanStep {
+  text: string;
+  done: boolean;
+}
+
+export interface Plan {
+  id: string;
+  title: string;
+  steps: PlanStep[];
+  completed: boolean;
+  createdAt: string;
   updatedAt: string;
 }
 

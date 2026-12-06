@@ -670,7 +670,7 @@ function setGenerating(active) {
 function updateModeButtons() {
   toolsToggleBtn.classList.toggle("active", state.enableTools);
   reasonToggleBtn.classList.toggle("active", state.enableThinking);
-  agentSubLabel.textContent = state.enableTools ? "Agent · 16 tools" : "Chat · Tools off";
+  agentSubLabel.textContent = state.enableTools ? "Agent · 23 tools" : "Chat · Tools off";
 }
 
 async function sendMessage() {

@@ -11,24 +11,26 @@ Browser UI (public/) ──SSE──▶ TypeScript Agent Server (src/ -> dist/se
 ```
 
 ## Project Structure
-- `src/types.ts` — Strict TypeScript interfaces for messages, tools, memory, health, and SSE events
-- `src/agent.ts` — Multi-step ReAct streaming agent loop (up to 6 chained tool calls, duplicate-call guard, `<think>` parser)
-- `src/tools.ts` — 16 built-in agent tools + live Colab GPU/CU telemetry
+- `src/types.ts` — Strict TypeScript interfaces for messages, tools, memory, plans, health, and SSE events
+- `src/agent.ts` — Multi-step ReAct streaming agent loop (up to 15 chained tool calls, duplicate-call guard, `<think>` parser)
+- `src/tools.ts` — 23 built-in agent tools + live Colab/Kaggle GPU/CU telemetry
 - `src/memory.ts` — Persistent long-term memory store (`data/memory.json`)
 - `src/tasks.ts` — Persistent to-do task store (`data/tasks.json`)
+- `src/plans.ts` — Persistent multi-step plan store (`data/plans.json`)
 - `src/server.ts` — Zero-dependency HTTP/SSE server (port `3003` local, `PORT` env on Heroku/Docker)
 - `public/` — Responsive dark monochrome UI (centered greeting, pill composer, quick task dock, live tool trace, inline image cards, file attachments, inspector modal)
 - `scripts/build.mjs` — `esbuild` bundler (~45ms) outputting `dist/server.mjs` + minified `dist/public/`
-- `tests/agent.test.ts` — Automated test suite (14 tests via `node:test`)
+- `tests/agent.test.ts` — Automated test suite (20 tests via `node:test`)
 - `Procfile` / `Dockerfile` — Ready for Heroku (`web: npm start`) and Docker deployments
 
-## Built-In Agent Tools (16)
-- **Web & Research:** `web_search`, `fetch_url` (with HTTP headers & form extraction, SSRF-protected)
-- **Image Generation:** `generate_image` (1024×1024 PNG via Colab RealVisXL V4.0 Lightning, rendered inline with download)
-- **Colab Telemetry:** `get_colab_status` (live GPU, VRAM, RAM, uptime, and Compute Units estimate)
-- **Code & Data:** `run_code` (sandboxed 5s Node.js execution), `analyze_code` (static defensive linter), `summarize_csv`
+## Built-In Agent Tools (23)
+- **Web & HTTP:** `web_search`, `fetch_url` (with HTTP headers & form extraction, SSRF-protected), `http_request` (full GET/POST/PUT/PATCH/DELETE/HEAD client, SSRF-protected)
+- **Image Generation:** `generate_image` (dual-model `FLUX.2-klein-4B` + `Chroma1-Flash` with live `%` progress, WebP preview + 2× HD PNG download)
+- **GPU Telemetry:** `get_colab_status` (live GPU, VRAM, RAM, uptime, and Compute Units estimate)
+- **Code & Data:** `run_code` (sandboxed 5s Node.js execution), `analyze_code` (static defensive linter), `summarize_csv`, `query_json` (JSONPath-style traversal & filtering, no `eval`)
 - **Defensive Audits:** `audit_security_headers` (passive A–F header grading), `dns_tls_check` (DNS, SPF/DMARC, TLS expiry)
-- **Workspace & State:** `write_file`, `read_file`, `list_files` (sandboxed to `agent_workspace/`), `save_memory`, `recall_memory`, `manage_tasks`, `get_current_time`
+- **Workspace Files (`agent_workspace/`):** `write_file`, `read_file`, `list_files`, `search_files` (recursive grep), `move_file`, `delete_file`
+- **Planning, Tasks & Memory:** `create_plan` (`data/plans.json`), `manage_tasks` (`data/tasks.json`), `save_memory`, `recall_memory`, `delete_memory` (`data/memory.json`), `get_current_time`
 
 ## Commands
 ```bash

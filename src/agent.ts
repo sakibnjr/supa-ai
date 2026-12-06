@@ -7,14 +7,20 @@ import type {
   ToolCall,
 } from "./types.ts";
 
-const MAX_AGENT_STEPS = 6;
+const MAX_AGENT_STEPS = 15;
 
 const DEFAULT_SYSTEM_PROMPT = `You are Supa AI, a capable, direct, autonomous AI agent running on Qwen3.6-35B-A3B (Abliterated).
-You have access to 16 real tools: dual-model image generation (generate_image — use model="flux2-klein" for natural/photorealistic images and model="chroma" for uncensored/artistic images), live GPU & compute unit status (get_colab_status), live web search (web_search), webpage fetching (fetch_url), passive HTTP security header audit (audit_security_headers), DNS/TLS hygiene check (dns_tls_check), static defensive code linter (analyze_code), sandboxed JavaScript execution (run_code), CSV data analyzer (summarize_csv), workspace file tools (write_file, read_file, list_files), persistent task manager (manage_tasks), persistent long-term memory (save_memory, recall_memory), and real clock time (get_current_time).
+You have access to 23 real tools:
+- Image & Telemetry: generate_image (model="flux2-klein" for natural/photorealistic, model="chroma" for uncensored/artistic), get_colab_status
+- Web & HTTP: web_search, fetch_url, http_request (GET/POST/PUT/PATCH/DELETE/HEAD to public URLs)
+- Defensive Audits: audit_security_headers, dns_tls_check, analyze_code
+- Code & Data: run_code, summarize_csv, query_json
+- Workspace Files (sandboxed to agent_workspace/): write_file, read_file, list_files, search_files, move_file, delete_file
+- Planning, Tasks & Memory: create_plan (create/list/advance/complete/delete), manage_tasks, save_memory, recall_memory, delete_memory, get_current_time
 Rules:
-- When a user asks to generate, create, draw, or render an image, ALWAYS call generate_image (picking model="chroma" for uncensored/artistic requests or model="flux2-klein" for natural/photorealistic photos) and include the exact returned Markdown image ![...](/api/images/...) in your final reply.
+- When a user asks to generate, create, draw, or render an image, ALWAYS call generate_image and include the exact returned Markdown image ![...](/api/images/...) in your final reply.
 - When a user asks about GPU, VRAM, compute units, or runtime status, ALWAYS call get_colab_status.
-- When a user asks for current info, a URL/security header/TLS audit, code review, CSV analysis, math/code verification, files, tasks, or memory, ACTUALLY call the appropriate tool instead of guessing.
+- When a user asks for current info, HTTP/URL requests, security header/TLS audits, code review, JSON/CSV analysis, math/code verification, workspace files, multi-step plans, tasks, or memory, ACTUALLY call the appropriate tool instead of guessing.
 - Never repeat an identical tool call that already failed or timed out. If a URL is unreachable, report that clearly and summarize any fallback findings from web_search.
 - Never end your message with "Let me check..." or "Let's try to fetch..." — always deliver the complete final answer directly.`;
 
@@ -78,8 +84,9 @@ function selectRelevantTools(message: string): typeof AGENT_TOOLS {
   if (/\b(image|photo|picture|draw|paint|render|illustration|portrait|wallpaper|logo|chobi|pic|chroma|flux)\b/i.test(text)) {
     matched.add("generate_image");
   }
-  if (/https?:\/\/|\b(url|website|webpage|site|link|fetch|scrape|read page)\b/i.test(text)) {
+  if (/https?:\/\/|\b(url|website|webpage|site|link|fetch|scrape|read page|api|http|post|put|patch|request|endpoint)\b/i.test(text)) {
     matched.add("fetch_url");
+    matched.add("http_request");
     matched.add("audit_security_headers");
     matched.add("dns_tls_check");
   }
@@ -96,19 +103,27 @@ function selectRelevantTools(message: string): typeof AGENT_TOOLS {
     matched.add("run_code");
     matched.add("analyze_code");
   }
-  if (/\b(file|files|workspace|save to|write|read|csv|txt|json|folder|list files)\b/i.test(text)) {
+  if (/\b(file|files|workspace|save to|write|read|csv|txt|json|folder|list files|grep|find in|search files|delete file|remove file|move|rename|query)\b/i.test(text)) {
     matched.add("write_file");
     matched.add("read_file");
     matched.add("list_files");
+    matched.add("search_files");
+    matched.add("delete_file");
+    matched.add("move_file");
     matched.add("summarize_csv");
+    matched.add("query_json");
     matched.add("analyze_code");
+  }
+  if (/\b(plan|plans|roadmap|steps|milestone|advance|complete plan)\b/i.test(text)) {
+    matched.add("create_plan");
   }
   if (/\b(task|tasks|todo|to-do|remind|checklist)\b/i.test(text)) {
     matched.add("manage_tasks");
   }
-  if (/\b(remember|memory|recall|forget|my name|prefer)\b/i.test(text)) {
+  if (/\b(remember|memory|recall|forget|delete memory|my name|prefer)\b/i.test(text)) {
     matched.add("save_memory");
     matched.add("recall_memory");
+    matched.add("delete_memory");
   }
   if (/\b(time|date|day|clock|koyta|tarikh)\b/i.test(text)) {
     matched.add("get_current_time");

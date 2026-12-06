@@ -18,14 +18,14 @@ A minimal, zero-dependency **TypeScript** AI Agent (`http://localhost:3003`) pow
 - Strict type safety (`src/types.ts`) for tool schemas, multi-step ReAct loops, and SSE event contracts.
 - Built-in `node:test` test suite (`npm test`).
 
-## Agent Capabilities (9 Built-In Tools)
+## Agent Capabilities (23 Built-In Tools)
 
-- **`web_search`** — Live DuckDuckGo web search for up-to-date information
-- **`fetch_url`** — Fetches public webpages/APIs and extracts clean text (with SSRF protection)
-- **`run_code`** — Sandboxed JavaScript execution (5s timeout) for math, data crunching, and verification
-- **`write_file` / `read_file` / `list_files`** — File management scoped safely inside `agent_workspace/`
-- **`save_memory` / `recall_memory`** — Persistent cross-chat long-term memory (`data/memory.json`)
-- **`get_current_time`** — Real local & UTC clock
+- **Web & HTTP:** `web_search`, `fetch_url`, `http_request` (GET/POST/PUT/PATCH/DELETE/HEAD to public URLs, SSRF-protected)
+- **Image Generation & Telemetry:** `generate_image` (dual-model `FLUX.2-klein-4B` + `Chroma1-Flash` with live `%` progress), `get_colab_status`
+- **Code & Data:** `run_code` (sandboxed 5s Node.js), `analyze_code` (static defensive linter), `summarize_csv`, `query_json` (JSONPath-style traversal & filtering, no `eval`)
+- **Defensive Audits:** `audit_security_headers` (passive A–F header grading), `dns_tls_check` (DNS, SPF/DMARC, TLS expiry)
+- **Workspace File System (sandboxed to `agent_workspace/`):** `write_file`, `read_file`, `list_files`, `search_files` (recursive grep), `move_file`, `delete_file`
+- **Planning, Tasks & Memory:** `create_plan` (`data/plans.json`: create/list/advance/complete/delete), `manage_tasks` (`data/tasks.json`), `save_memory`, `recall_memory`, `delete_memory` (`data/memory.json`), `get_current_time`
 
 ## UI Features
 
@@ -39,10 +39,12 @@ A minimal, zero-dependency **TypeScript** AI Agent (`http://localhost:3003`) pow
 
 ```text
 src/
-  types.ts    # Strict TypeScript interfaces for messages, tools & SSE events
+  types.ts    # Strict TypeScript interfaces for messages, tools, plans & SSE events
   memory.ts   # Persistent JSON long-term memory store
-  tools.ts    # 9 sandboxed agent tools & executor
-  agent.ts    # Multi-step streaming ReAct agent loop (Ollama native tool calling)
+  tasks.ts    # Persistent JSON to-do task store
+  plans.ts    # Persistent JSON multi-step plan store
+  tools.ts    # 23 sandboxed agent tools & executor
+  agent.ts    # Multi-step streaming ReAct agent loop (up to 15 steps, Ollama native tool calling)
   server.ts   # Zero-dependency TypeScript HTTP + SSE server (port 3003)
 public/
   index.html  # Minimal monochrome studio UI

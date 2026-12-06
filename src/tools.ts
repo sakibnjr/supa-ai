@@ -4,9 +4,10 @@ import dns from "node:dns/promises";
 import tls from "node:tls";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { saveMemory, recallMemory } from "./memory.ts";
+import { saveMemory, recallMemory, deleteMemory } from "./memory.ts";
 import { listTasks, addTask, toggleTask, deleteTask } from "./tasks.ts";
-import type { ToolDefinition, ToolExecutionResult } from "./types.ts";
+import { listPlans, createPlan, advancePlan, completePlan, deletePlan } from "./plans.ts";
+import type { Plan, ToolDefinition, ToolExecutionResult } from "./types.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -546,6 +547,340 @@ function rHasVal(rows: string[][], ci: number): boolean {
   return rows.some((r) => r[ci] !== undefined && r[ci] !== "");
 }
 
+function runSearchFiles(pattern: string, subPath?: string): string {
+  const rawPattern = pattern.trim();
+  if (!rawPattern) throw new Error("Search pattern is required");
+
+  const startDir = subPath && subPath.trim()
+    ? resolveSafeWorkspacePath(subPath)
+    : resolveSafeWorkspacePath("");
+
+  if (!fs.existsSync(startDir)) {
+    throw new Error("Search path not found in agent_workspace/");
+  }
+
+  let regex: RegExp;
+  try {
+    regex = new RegExp(rawPattern, "i");
+  } catch {
+    const escaped = rawPattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    regex = new RegExp(escaped, "i");
+  }
+
+  const MAX_MATCHES = 50;
+  const matches: string[] = [];
+
+  function searchFile(filePath: string): void {
+    if (matches.length >= MAX_MATCHES) return;
+    const stat = fs.statSync(filePath);
+    if (stat.size > 1024 * 1024) return; // skip files > 1MB
+    const ext = path.extname(filePath).toLowerCase();
+    if ([".png", ".webp", ".jpg", ".jpeg", ".gif", ".pdf", ".zip"].includes(ext)) return;
+
+    const rel = path.relative(WORKSPACE_DIR, filePath).replace(/\\/g, "/");
+    const lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/);
+    for (let i = 0; i < lines.length && matches.length < MAX_MATCHES; i++) {
+      regex.lastIndex = 0;
+      if (regex.test(lines[i])) {
+        matches.push(`${rel}:${i + 1}: ${lines[i].trim().slice(0, 200)}`);
+      }
+    }
+  }
+
+  function walk(target: string): void {
+    if (matches.length >= MAX_MATCHES) return;
+    const stat = fs.statSync(target);
+    if (stat.isFile()) {
+      searchFile(target);
+      return;
+    }
+    const entries = fs.readdirSync(target, { withFileTypes: true });
+    for (const entry of entries) {
+      if (matches.length >= MAX_MATCHES) break;
+      if (entry.name.startsWith(".")) continue;
+      walk(path.join(target, entry.name));
+    }
+  }
+
+  walk(startDir);
+  if (matches.length === 0) return `No matches found for "${rawPattern}".`;
+  const suffix = matches.length >= MAX_MATCHES ? `\n[capped at ${MAX_MATCHES} matches]` : "";
+  return matches.join("\n") + suffix;
+}
+
+function runDeleteFile(relativePath: string): string {
+  const target = resolveSafeWorkspacePath(relativePath);
+  if (target === WORKSPACE_DIR) {
+    throw new Error("Cannot delete the workspace root directory");
+  }
+  if (!fs.existsSync(target)) {
+    throw new Error("File not found in agent_workspace/");
+  }
+  const stat = fs.statSync(target);
+  if (!stat.isFile()) {
+    throw new Error("Target is a directory, not a file");
+  }
+  fs.unlinkSync(target);
+  return `Deleted ${path.relative(WORKSPACE_DIR, target).replace(/\\/g, "/")}`;
+}
+
+function runMoveFile(fromPath: string, toPath: string): string {
+  const src = resolveSafeWorkspacePath(fromPath);
+  const dst = resolveSafeWorkspacePath(toPath);
+  if (src === WORKSPACE_DIR || dst === WORKSPACE_DIR) {
+    throw new Error("Invalid source or destination path");
+  }
+  if (!fs.existsSync(src)) {
+    throw new Error("Source file not found in agent_workspace/");
+  }
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  fs.renameSync(src, dst);
+  const relSrc = path.relative(WORKSPACE_DIR, src).replace(/\\/g, "/");
+  const relDst = path.relative(WORKSPACE_DIR, dst).replace(/\\/g, "/");
+  return `Moved ${relSrc} -> ${relDst}`;
+}
+
+async function runHttpRequest(
+  method: string,
+  rawUrl: string,
+  headers?: Record<string, unknown>,
+  body?: unknown,
+  timeoutMs?: number
+): Promise<string> {
+  const parsed = new URL(rawUrl.trim());
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Only http:// and https:// URLs are allowed");
+  }
+  if (isPrivateHost(parsed.hostname)) {
+    throw new Error("Requests to private/local network addresses are blocked");
+  }
+
+  const upperMethod = (method || "GET").trim().toUpperCase();
+  const allowedMethods = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
+  if (!allowedMethods.has(upperMethod)) {
+    throw new Error(`Unsupported HTTP method: ${upperMethod}`);
+  }
+
+  const cleanHeaders: Record<string, string> = {
+    "User-Agent": "SupaAI-HttpClient/2.0",
+  };
+  if (headers && typeof headers === "object" && !Array.isArray(headers)) {
+    for (const [k, v] of Object.entries(headers)) {
+      if (typeof v === "string" || typeof v === "number") {
+        cleanHeaders[k] = String(v);
+      }
+    }
+  }
+
+  let bodyStr: string | undefined;
+  if (body !== undefined && body !== null && upperMethod !== "GET" && upperMethod !== "HEAD") {
+    if (typeof body === "string") {
+      bodyStr = body;
+    } else {
+      bodyStr = JSON.stringify(body);
+      if (!Object.keys(cleanHeaders).some((k) => k.toLowerCase() === "content-type")) {
+        cleanHeaders["Content-Type"] = "application/json";
+      }
+    }
+  }
+
+  const effectiveTimeout = Math.min(Math.max(Number(timeoutMs) || 15000, 1000), 30000);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), effectiveTimeout);
+
+  try {
+    const res = await fetch(parsed.toString(), {
+      method: upperMethod,
+      headers: cleanHeaders,
+      body: bodyStr,
+      redirect: "follow",
+      signal: controller.signal,
+    });
+
+    const respHeaders: Record<string, string> = {};
+    res.headers.forEach((v, k) => {
+      respHeaders[k] = v;
+    });
+
+    const rawText = upperMethod === "HEAD" ? "" : await res.text();
+    const MAX_BODY = 12000;
+    const truncated = rawText.length > MAX_BODY;
+    const bodyOut = truncated ? `${rawText.slice(0, MAX_BODY)}\n[...truncated]` : rawText;
+
+    return [
+      `HTTP ${res.status} ${res.statusText} (${res.url})`,
+      `Headers: ${JSON.stringify(respHeaders, null, 2)}`,
+      "",
+      bodyOut || "(empty body)",
+    ].join("\n");
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error(`HTTP request timed out after ${effectiveTimeout}ms`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function compareValues(actual: unknown, op: string, rawExpected: string): boolean {
+  const trimmed = rawExpected.trim().replace(/^['"]|['"]$/g, "");
+  const numActual = typeof actual === "number" ? actual : Number(actual);
+  const numExpected = Number(trimmed);
+  const bothNumeric =
+    actual !== null &&
+    actual !== "" &&
+    trimmed !== "" &&
+    !Number.isNaN(numActual) &&
+    !Number.isNaN(numExpected);
+
+  switch (op) {
+    case "==":
+    case "=":
+      return bothNumeric
+        ? numActual === numExpected
+        : String(actual ?? "").toLowerCase() === trimmed.toLowerCase();
+    case "!=":
+      return bothNumeric
+        ? numActual !== numExpected
+        : String(actual ?? "").toLowerCase() !== trimmed.toLowerCase();
+    case ">":
+      return bothNumeric && numActual > numExpected;
+    case ">=":
+      return bothNumeric && numActual >= numExpected;
+    case "<":
+      return bothNumeric && numActual < numExpected;
+    case "<=":
+      return bothNumeric && numActual <= numExpected;
+    case "~=":
+      return String(actual ?? "").toLowerCase().includes(trimmed.toLowerCase());
+    default:
+      return false;
+  }
+}
+
+function runQueryJson(relativePath: string, query: string): string {
+  const target = resolveSafeWorkspacePath(relativePath);
+  if (!fs.existsSync(target)) throw new Error("JSON file not found in agent_workspace/");
+  const data: unknown = JSON.parse(fs.readFileSync(target, "utf8"));
+  const q = query.trim();
+  if (!q || q === "$" || q === ".") {
+    return JSON.stringify(data, null, 2).slice(0, 12000);
+  }
+
+  // Try structured JSONPath-style traversal (e.g. $.users[0].name, items[*].price, users[role=admin].name)
+  const cleaned = q.replace(/^\$\.?/, "");
+  const tokenRegex = /([^.[\]]+)|\[([^\]]+)\]/g;
+  const tokens: Array<{ kind: "prop" | "bracket"; value: string }> = [];
+  let tm: RegExpExecArray | null;
+  while ((tm = tokenRegex.exec(cleaned)) !== null) {
+    if (tm[1] !== undefined) tokens.push({ kind: "prop", value: tm[1].trim() });
+    else if (tm[2] !== undefined) tokens.push({ kind: "bracket", value: tm[2].trim() });
+  }
+
+  let current: unknown[] = [data];
+  let matchedPath = tokens.length > 0;
+
+  for (const tok of tokens) {
+    const next: unknown[] = [];
+    for (const node of current) {
+      if (node === null || node === undefined) continue;
+      if (tok.kind === "prop") {
+        if (Array.isArray(node)) {
+          for (const item of node) {
+            if (item && typeof item === "object" && tok.value in (item as Record<string, unknown>)) {
+              next.push((item as Record<string, unknown>)[tok.value]);
+            }
+          }
+        } else if (typeof node === "object" && tok.value in (node as Record<string, unknown>)) {
+          next.push((node as Record<string, unknown>)[tok.value]);
+        }
+      } else {
+        const inner = tok.value;
+        if (inner === "*") {
+          if (Array.isArray(node)) next.push(...node);
+          else if (typeof node === "object") next.push(...Object.values(node as Record<string, unknown>));
+        } else if (/^\d+$/.test(inner)) {
+          const idx = Number(inner);
+          if (Array.isArray(node) && idx < node.length) next.push(node[idx]);
+        } else {
+          // Filter expression: field==val, field=val, field!=val, field>=10, field~=substr
+          const filterMatch = inner.match(/^([a-zA-Z0-9_.-]+)\s*(==|!=|>=|<=|~=|!|=|>|<)\s*(.+)$/);
+          if (filterMatch && Array.isArray(node)) {
+            const [, field, op, rawVal] = filterMatch;
+            const fieldParts = field.split(".");
+            for (const item of node) {
+              let val: unknown = item;
+              for (const fp of fieldParts) {
+                if (val && typeof val === "object" && fp in (val as Record<string, unknown>)) {
+                  val = (val as Record<string, unknown>)[fp];
+                } else {
+                  val = undefined;
+                  break;
+                }
+              }
+              if (compareValues(val, op, rawVal)) next.push(item);
+            }
+          }
+        }
+      }
+    }
+    current = next;
+    if (current.length === 0) {
+      matchedPath = false;
+      break;
+    }
+  }
+
+  if (matchedPath && current.length > 0) {
+    const result = current.length === 1 ? current[0] : current;
+    const out = JSON.stringify(result, null, 2);
+    return out.length > 12000 ? `${out.slice(0, 12000)}\n[...truncated]` : out;
+  }
+
+  // Fallback: natural-language keyword search over keys/values
+  const keywords = q
+    .toLowerCase()
+    .split(/[^a-z0-9_]+/)
+    .filter((w) => w.length >= 2);
+  const hits: Array<{ path: string; value: unknown }> = [];
+
+  function searchNode(node: unknown, nodePath: string): void {
+    if (hits.length >= 30 || node === null || node === undefined) return;
+    if (Array.isArray(node)) {
+      node.forEach((item, i) => searchNode(item, `${nodePath}[${i}]`));
+      return;
+    }
+    if (typeof node === "object") {
+      for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+        const nextPath = nodePath ? `${nodePath}.${k}` : k;
+        const keyLower = k.toLowerCase();
+        if (keywords.some((kw) => keyLower.includes(kw))) {
+          hits.push({ path: nextPath, value: v });
+        } else if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+          const valLower = String(v).toLowerCase();
+          if (keywords.some((kw) => valLower.includes(kw))) {
+            hits.push({ path: nextPath, value: v });
+          }
+        } else {
+          searchNode(v, nextPath);
+        }
+      }
+    }
+  }
+
+  searchNode(data, "$");
+  if (hits.length === 0) return `No matches found in ${relativePath} for query "${q}".`;
+  const out = JSON.stringify(hits, null, 2);
+  return out.length > 12000 ? `${out.slice(0, 12000)}\n[...truncated]` : out;
+}
+
+function formatPlan(p: Plan): string {
+  const status = p.completed ? "COMPLETED" : "IN PROGRESS";
+  const stepsStr = p.steps.map((s, i) => `  ${i + 1}. [${s.done ? "x" : " "}] ${s.text}`).join("\n");
+  return `[${p.id}] ${p.title} (${status})\n${stepsStr}`;
+}
+
 async function runGenerateImage(
   prompt: string,
   model?: string,
@@ -895,6 +1230,114 @@ export const AGENT_TOOLS: ToolDefinition[] = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "search_files",
+      description: "Recursively search workspace files (agent_workspace/) for a regex or text pattern and return matching file paths and line numbers (up to 50 matches).",
+      parameters: {
+        type: "object",
+        properties: {
+          pattern: { type: "string", description: "Regex or substring pattern to search for" },
+          path: { type: "string", description: "Optional relative subdirectory or file inside agent_workspace/" },
+        },
+        required: ["pattern"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "delete_file",
+      description: "Delete a file inside agent_workspace/. Paths outside agent_workspace/ are strictly blocked.",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string", description: "Relative file path inside agent_workspace/ to delete" },
+        },
+        required: ["path"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "move_file",
+      description: "Move or rename a file inside agent_workspace/. Paths outside agent_workspace/ are strictly blocked.",
+      parameters: {
+        type: "object",
+        properties: {
+          from: { type: "string", description: "Current relative path inside agent_workspace/" },
+          to: { type: "string", description: "New relative path inside agent_workspace/" },
+        },
+        required: ["from", "to"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "http_request",
+      description: "Perform an HTTP request (GET, POST, PUT, PATCH, DELETE, HEAD) to a public URL with optional headers, body, and timeout. Private/local IPs are blocked.",
+      parameters: {
+        type: "object",
+        properties: {
+          method: { type: "string", description: "HTTP method: GET, POST, PUT, PATCH, DELETE, or HEAD" },
+          url: { type: "string", description: "Public http:// or https:// URL" },
+          headers: { type: "object", description: "Optional HTTP headers key-value map" },
+          body: { type: "string", description: "Optional request body string or JSON" },
+          timeoutMs: { type: "number", description: "Optional timeout in milliseconds (default 15000, max 30000)" },
+        },
+        required: ["method", "url"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "query_json",
+      description: "Load a .json file from agent_workspace/ and query or filter it using JSONPath-style traversal (e.g. $.users[role=admin].name, items[score>=20]) or keyword search.",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string", description: "Relative path to a .json file inside agent_workspace/" },
+          query: { type: "string", description: "JSONPath-style expression or keyword query" },
+        },
+        required: ["path", "query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "create_plan",
+      description: "Create and manage persistent multi-step plans in data/plans.json. Supports actions: create, list, advance (mark next step done), complete, delete.",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", description: "One of: create (default), list, advance, complete, delete" },
+          title: { type: "string", description: "Plan title (required for create)" },
+          steps: { type: "array", items: { type: "string" }, description: "Ordered list of step descriptions (required for create)" },
+          id: { type: "string", description: "Plan ID (required for advance, complete, delete)" },
+        },
+        required: [],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "delete_memory",
+      description: "Delete a saved memory entry from persistent long-term memory (data/memory.json) by its key.",
+      parameters: {
+        type: "object",
+        properties: {
+          key: { type: "string", description: "The key of the memory entry to delete" },
+        },
+        required: ["key"],
+      },
+    },
+  },
 ];
 
 export async function executeTool(
@@ -1019,6 +1462,69 @@ export async function executeTool(
       case "get_colab_status": {
         const stats = await fetchColabStats();
         output = JSON.stringify(stats, null, 2);
+        break;
+      }
+      case "search_files": {
+        output = runSearchFiles(
+          String(args.pattern || ""),
+          typeof args.path === "string" ? args.path : undefined
+        );
+        break;
+      }
+      case "delete_file": {
+        output = runDeleteFile(String(args.path || ""));
+        break;
+      }
+      case "move_file": {
+        output = runMoveFile(String(args.from || ""), String(args.to || ""));
+        break;
+      }
+      case "http_request": {
+        output = await runHttpRequest(
+          String(args.method || "GET"),
+          String(args.url || ""),
+          args.headers && typeof args.headers === "object"
+            ? (args.headers as Record<string, unknown>)
+            : undefined,
+          args.body,
+          typeof args.timeoutMs === "number" ? args.timeoutMs : undefined
+        );
+        break;
+      }
+      case "query_json": {
+        output = runQueryJson(String(args.path || ""), String(args.query || ""));
+        break;
+      }
+      case "create_plan": {
+        const action = String(args.action || (args.title ? "create" : "list")).toLowerCase();
+        if (action === "create") {
+          const stepsArr = Array.isArray(args.steps) ? args.steps.map(String) : [];
+          const p = createPlan(String(args.title || ""), stepsArr);
+          output = `Created plan:\n${formatPlan(p)}`;
+        } else if (action === "advance") {
+          const p = advancePlan(String(args.id || ""));
+          if (!p) throw new Error("Plan not found");
+          output = `Advanced plan:\n${formatPlan(p)}`;
+        } else if (action === "complete") {
+          const p = completePlan(String(args.id || ""));
+          if (!p) throw new Error("Plan not found");
+          output = `Completed plan:\n${formatPlan(p)}`;
+        } else if (action === "delete") {
+          const ok = deletePlan(String(args.id || ""));
+          if (!ok) throw new Error("Plan not found");
+          output = `Deleted plan [${String(args.id || "")}]`;
+        } else {
+          const all = listPlans();
+          output = all.length === 0 ? "No plans yet." : all.map(formatPlan).join("\n\n");
+        }
+        break;
+      }
+      case "delete_memory": {
+        const key = String(args.key || "").trim();
+        if (!key) throw new Error("Memory key is required");
+        const ok = deleteMemory(key);
+        if (!ok) throw new Error(`Memory "${key}" not found`);
+        output = `Deleted memory "${key}"`;
         break;
       }
       default:
