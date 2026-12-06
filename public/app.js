@@ -3,39 +3,22 @@ const STORAGE_ENDPOINT_KEY = "supa_ai_endpoint_v1";
 const STORAGE_THINK_KEY = "supa_ai_think_mode_v1";
 
 const STARTERS = [
-  {
-    title: "Explain a concept simply",
-    desc: "Break down how 4-bit NF4 quantization works on a T4 GPU.",
-    prompt: "Explain how 4-bit NF4 quantization lets an 8B LLM run smoothly on a 15GB T4 GPU.",
-  },
-  {
-    title: "Write clean Python code",
-    desc: "Generate a fast async FastAPI endpoint with streaming.",
-    prompt: "Write a clean FastAPI server with a streaming Server-Sent Events endpoint in Python.",
-  },
-  {
-    title: "Bangla / Banglish chat",
-    desc: "Test Qwen3-8B's Bengali & Banglish fluency.",
-    prompt: "Bangla te amake ekta choto sci-fi story likhe dao Dhaka 2099 niye.",
-  },
-  {
-    title: "Brainstorm app ideas",
-    desc: "Get 5 practical SaaS ideas you can build this weekend.",
-    prompt: "Give me 5 practical developer tool micro-SaaS ideas I can build in a weekend.",
-  },
+  "Explain how 4-bit NF4 quantization works on a 15GB GPU",
+  "Write a clean Node.js SSE streaming server with zero dependencies",
+  "Bangla te ekta choto sci-fi story likho Dhaka 2099 niye",
+  "Compare REST, GraphQL, and tRPC for a small TypeScript team",
 ];
 
 const state = {
   chats: [],
   activeChatId: null,
   endpoint: "",
-  modelName: "Qwen3-8B Abliterated",
+  modelName: "Qwen3-8B",
   enableThinking: false,
   isGenerating: false,
   abortController: null,
 };
 
-// DOM references
 const sidebar = document.getElementById("sidebar");
 const sidebarBackdrop = document.getElementById("sidebarBackdrop");
 const menuBtn = document.getElementById("menuBtn");
@@ -46,7 +29,6 @@ const refreshHealthBtn = document.getElementById("refreshHealthBtn");
 const statusDot = document.getElementById("statusDot");
 const statusText = document.getElementById("statusText");
 const latencyBadge = document.getElementById("latencyBadge");
-const statusMeta = document.getElementById("statusMeta");
 const modelNameLabel = document.getElementById("modelNameLabel");
 const modeFastBtn = document.getElementById("modeFastBtn");
 const modeThinkBtn = document.getElementById("modeThinkBtn");
@@ -57,7 +39,6 @@ const promptInput = document.getElementById("promptInput");
 const sendBtn = document.getElementById("sendBtn");
 const stopBtn = document.getElementById("stopBtn");
 
-// Modal references
 const settingsModal = document.getElementById("settingsModal");
 const openSettingsBtn = document.getElementById("openSettingsBtn");
 const closeSettingsBtn = document.getElementById("closeSettingsBtn");
@@ -80,7 +61,6 @@ function escapeHtml(str) {
 }
 
 function sanitizeThinkTags(msg) {
-  // Clean up any legacy or unclosed <think> tags stored in message content
   if (typeof msg.content !== "string") return msg;
   const openIdx = msg.content.search(/<think>/i);
   if (openIdx === -1) {
@@ -93,11 +73,7 @@ function sanitizeThinkTags(msg) {
     const reply = [msg.content.slice(0, openIdx).trim(), afterOpen.slice(closeIdx + 8).trim()]
       .filter(Boolean)
       .join("\n\n");
-    return {
-      ...msg,
-      thinking: msg.thinking || extracted,
-      content: reply,
-    };
+    return { ...msg, thinking: msg.thinking || extracted, content: reply };
   }
   return {
     ...msg,
@@ -111,7 +87,7 @@ function renderMarkdown(text) {
   const codeBlocks = [];
   let src = String(text || "").replace(/```([\w-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
     const idx = codeBlocks.length;
-    codeBlocks.push({ lang: lang || "code", code: code.replace(/\n$/, "") });
+    codeBlocks.push({ lang: lang || "text", code: code.replace(/\n$/, "") });
     return `@@CODEBLOCK_${idx}@@`;
   });
 
@@ -166,15 +142,13 @@ function renderMarkdown(text) {
   let html = out.join("\n");
   html = html.replace(/@@CODEBLOCK_(\d+)@@/g, (_, idx) => {
     const block = codeBlocks[Number(idx)];
-    const safeCode = escapeHtml(block.code);
-    const safeLang = escapeHtml(block.lang);
     return `
       <div class="code-block">
         <div class="code-header">
-          <span>${safeLang}</span>
+          <span>${escapeHtml(block.lang)}</span>
           <button type="button" class="copy-code-btn" data-copy-code="${idx}">Copy</button>
         </div>
-        <pre><code>${safeCode}</code></pre>
+        <pre><code>${escapeHtml(block.code)}</code></pre>
       </div>
     `;
   });
@@ -208,12 +182,7 @@ function getActiveChat() {
 }
 
 function createNewChat(render = true) {
-  const chat = {
-    id: uid(),
-    title: "New Chat",
-    messages: [],
-    createdAt: Date.now(),
-  };
+  const chat = { id: uid(), title: "New chat", messages: [], createdAt: Date.now() };
   state.chats.unshift(chat);
   state.activeChatId = chat.id;
   saveChats();
@@ -256,8 +225,8 @@ function renderSidebar() {
     const del = document.createElement("button");
     del.type = "button";
     del.className = "chat-item-delete";
-    del.title = "Delete chat";
-    del.innerHTML = "×";
+    del.title = "Delete";
+    del.textContent = "×";
     del.onclick = (e) => deleteChat(chat.id, e);
 
     item.append(title, del);
@@ -273,23 +242,22 @@ function renderMessages() {
     const welcome = document.createElement("div");
     welcome.className = "welcome";
     welcome.innerHTML = `
-      <span class="welcome-badge">Localhost Studio · Live Streaming · Colab T4</span>
-      <h1>What can Supa AI help you with?</h1>
-      <p>Powered by <strong>Qwen3-8B Abliterated</strong> in 4-bit on Google Colab. Switch between <strong>Fast</strong> and <strong>Think</strong> modes anytime.</p>
-      <div class="starter-grid"></div>
+      <h1>Supa AI</h1>
+      <p>Local interface for Qwen3-8B running on Google Colab. Text-only model — no live web browsing.</p>
+      <div class="starter-list"></div>
     `;
-    const grid = welcome.querySelector(".starter-grid");
-    for (const s of STARTERS) {
+    const list = welcome.querySelector(".starter-list");
+    for (const prompt of STARTERS) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "starter-card";
-      btn.innerHTML = `<strong>${escapeHtml(s.title)}</strong><span>${escapeHtml(s.desc)}</span>`;
+      btn.className = "starter-row";
+      btn.innerHTML = `<span>${escapeHtml(prompt)}</span><span class="starter-arrow">→</span>`;
       btn.onclick = () => {
-        promptInput.value = s.prompt;
+        promptInput.value = prompt;
         autoResizeTextarea();
         sendMessage();
       };
-      grid.appendChild(btn);
+      list.appendChild(btn);
     }
     messagesContainer.appendChild(welcome);
     return;
@@ -307,49 +275,30 @@ function buildMessageElement(msg) {
   const row = document.createElement("div");
   row.className = `message-row ${msg.role}`;
 
+  const body = document.createElement("div");
+  body.className = "message-body" + (msg.error ? " error" : "");
+
   if (msg.role === "user") {
-    const bubble = document.createElement("div");
-    bubble.className = "message-bubble";
-    bubble.textContent = msg.content;
-    row.appendChild(bubble);
-    return row;
-  }
-
-  const avatar = document.createElement("div");
-  avatar.className = "avatar assistant";
-  avatar.textContent = "Q3";
-
-  const bubble = document.createElement("div");
-  bubble.className = "message-bubble" + (msg.error ? " error" : "");
-
-  if (msg.loading && !msg.content && !msg.thinking) {
-    bubble.innerHTML = `
-      <div class="typing-row">
-        <div class="dots"><span></span><span></span><span></span></div>
-        <span class="typing-label">Streaming from Colab T4 GPU...</span>
-      </div>
-    `;
-    row.append(avatar, bubble);
+    body.textContent = msg.content;
+    row.appendChild(body);
     return row;
   }
 
   if (msg.thinking) {
     const details = document.createElement("details");
     details.className = "think-box";
-    if (msg.isThinking || msg.truncatedThinking) {
-      details.open = true;
-    }
+    if (msg.isThinking || msg.truncatedThinking) details.open = true;
     const summary = document.createElement("summary");
     summary.textContent = msg.isThinking
-      ? "Thinking..."
+      ? "Reasoning"
       : msg.truncatedThinking
-        ? "Reasoning trace (stopped at token limit)"
-        : "Reasoning trace";
-    const body = document.createElement("div");
-    body.className = "think-content";
-    body.textContent = msg.thinking;
-    details.append(summary, body);
-    bubble.appendChild(details);
+        ? "Reasoning (stopped at token limit)"
+        : "Reasoning";
+    const content = document.createElement("div");
+    content.className = "think-content";
+    content.textContent = msg.thinking;
+    details.append(summary, content);
+    body.appendChild(details);
   }
 
   if (msg.content) {
@@ -361,46 +310,55 @@ function buildMessageElement(msg) {
     mdWrap.querySelectorAll(".copy-code-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const idx = Number(btn.getAttribute("data-copy-code"));
-        const code = codeBlocks[idx]?.code || "";
-        await navigator.clipboard.writeText(code);
-        btn.textContent = "Copied!";
-        setTimeout(() => { btn.textContent = "Copy"; }, 1400);
+        await navigator.clipboard.writeText(codeBlocks[idx]?.code || "");
+        btn.textContent = "Copied";
+        setTimeout(() => { btn.textContent = "Copy"; }, 1200);
       });
     });
-
-    bubble.appendChild(mdWrap);
+    body.appendChild(mdWrap);
   } else if (msg.truncatedThinking) {
     const note = document.createElement("div");
     note.className = "md-body";
-    note.innerHTML = "<p><em>Response reached the token limit during reasoning. Switch to <strong>⚡ Fast</strong> mode for direct answers.</em></p>";
-    bubble.appendChild(note);
+    note.innerHTML = "<p><em>Reached token limit during reasoning. Switch to Direct mode for immediate answers.</em></p>";
+    body.appendChild(note);
   }
 
-  if (!msg.error && !msg.loading && !msg.streaming) {
-    const meta = document.createElement("div");
-    meta.className = "msg-meta";
-    const parts = ["Qwen3-8B"];
-    if (msg.ttftMs) parts.push(`first token ${(msg.ttftMs / 1000).toFixed(1)}s`);
-    if (msg.durationMs) parts.push(`total ${(msg.durationMs / 1000).toFixed(1)}s`);
+  // Clear generation status footer (always shows whether still streaming or completely done)
+  if (!msg.error) {
+    const footer = document.createElement("div");
+    footer.className = "msg-footer";
 
-    const left = document.createElement("span");
-    left.textContent = parts.join(" · ");
+    const status = document.createElement("span");
+    status.className = "state-pill";
 
-    const copyBtn = document.createElement("button");
-    copyBtn.type = "button";
-    copyBtn.className = "copy-msg-btn";
-    copyBtn.textContent = "Copy response";
-    copyBtn.onclick = async () => {
-      await navigator.clipboard.writeText(msg.content || msg.thinking || "");
-      copyBtn.textContent = "Copied!";
-      setTimeout(() => { copyBtn.textContent = "Copy response"; }, 1400);
-    };
+    if (msg.loading || msg.streaming) {
+      status.innerHTML = `<span class="state-dot active"></span><span>${msg.loading ? "Generating..." : "Streaming..."}</span>`;
+    } else {
+      const parts = ["Done"];
+      if (msg.ttftMs) parts.push(`${(msg.ttftMs / 1000).toFixed(1)}s first token`);
+      if (msg.durationMs) parts.push(`${(msg.durationMs / 1000).toFixed(1)}s total`);
+      status.innerHTML = `<span class="state-dot"></span><span>${parts.join(" · ")}</span>`;
+    }
 
-    meta.append(left, copyBtn);
-    bubble.appendChild(meta);
+    footer.appendChild(status);
+
+    if (!msg.loading && !msg.streaming) {
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "copy-msg-btn";
+      copyBtn.textContent = "Copy";
+      copyBtn.onclick = async () => {
+        await navigator.clipboard.writeText(msg.content || msg.thinking || "");
+        copyBtn.textContent = "Copied";
+        setTimeout(() => { copyBtn.textContent = "Copy"; }, 1200);
+      };
+      footer.appendChild(copyBtn);
+    }
+
+    body.appendChild(footer);
   }
 
-  row.append(avatar, bubble);
+  row.appendChild(body);
   return row;
 }
 
@@ -432,7 +390,7 @@ async function sendMessage() {
 
   const chat = getActiveChat();
   if (chat.messages.length === 0) {
-    chat.title = text.slice(0, 38) + (text.length > 38 ? "…" : "");
+    chat.title = text.slice(0, 36) + (text.length > 36 ? "…" : "");
     renderSidebar();
   }
 
@@ -468,7 +426,7 @@ async function sendMessage() {
 
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.error || `Server error (${res.status})`);
+      throw new Error(errData.error || `HTTP ${res.status}`);
     }
 
     const reader = res.body.getReader();
@@ -486,10 +444,7 @@ async function sendMessage() {
         const line = chunk.trim();
         if (!line.startsWith("data:")) continue;
         const payload = JSON.parse(line.slice(5).trim());
-
-        if (payload.error) {
-          throw new Error(payload.error);
-        }
+        if (payload.error) throw new Error(payload.error);
 
         pendingMsg.loading = false;
         pendingMsg.content = payload.reply || "";
@@ -499,7 +454,6 @@ async function sendMessage() {
         pendingMsg.ttftMs = payload.ttftMs || pendingMsg.ttftMs;
         pendingMsg.durationMs = payload.durationMs || pendingMsg.durationMs;
         pendingMsg.streaming = !payload.done;
-
         renderMessages();
       }
     }
@@ -513,11 +467,11 @@ async function sendMessage() {
     pendingMsg.isThinking = false;
     if (err.name === "AbortError") {
       if (!pendingMsg.content && !pendingMsg.thinking) {
-        pendingMsg.content = "Generation stopped.";
+        pendingMsg.content = "Stopped.";
       }
     } else {
       pendingMsg.error = true;
-      pendingMsg.content = `Could not reach Colab model: ${err.message}`;
+      pendingMsg.content = `Connection error: ${err.message}`;
     }
   } finally {
     state.abortController = null;
@@ -530,37 +484,28 @@ async function sendMessage() {
 
 async function checkHealth(endpointToCheck = state.endpoint) {
   statusDot.className = "status-dot";
-  statusText.textContent = "Checking Colab...";
-  latencyBadge.classList.add("hidden");
-  statusMeta.textContent = (endpointToCheck || "No endpoint set").replace(/^https?:\/\//, "");
+  statusText.textContent = "Connecting";
+  latencyBadge.textContent = "";
 
   try {
-    const res = await fetch(
-      `/api/health?endpoint=${encodeURIComponent(endpointToCheck)}`
-    );
+    const res = await fetch(`/api/health?endpoint=${encodeURIComponent(endpointToCheck)}`);
     const data = await res.json();
     if (data.online) {
       statusDot.className = "status-dot online";
-      statusText.textContent = "Colab Online";
+      statusText.textContent = "Colab connected";
       latencyBadge.textContent = `${data.latencyMs}ms`;
-      latencyBadge.className =
-        "latency-badge" +
-        (data.latencyMs > 800 ? " slow" : data.latencyMs > 350 ? " med" : "");
-      statusMeta.textContent = data.endpoint.replace(/^https?:\/\//, "");
       return data;
     } else {
       statusDot.className = "status-dot offline";
-      statusText.textContent = "Colab Offline";
-      latencyBadge.classList.add("hidden");
-      statusMeta.textContent = data.error || "Check Colab runtime";
+      statusText.textContent = "Offline";
+      latencyBadge.textContent = "";
       return data;
     }
-  } catch (err) {
+  } catch {
     statusDot.className = "status-dot offline";
-    statusText.textContent = "Server Error";
-    latencyBadge.classList.add("hidden");
-    statusMeta.textContent = err.message;
-    return { online: false, error: err.message };
+    statusText.textContent = "Offline";
+    latencyBadge.textContent = "";
+    return { online: false };
   }
 }
 
@@ -580,7 +525,6 @@ function closeMobileSidebar() {
   sidebarBackdrop.classList.remove("open");
 }
 
-// Event Listeners
 chatForm.addEventListener("submit", (e) => {
   e.preventDefault();
   sendMessage();
@@ -595,9 +539,7 @@ promptInput.addEventListener("keydown", (e) => {
 });
 
 stopBtn.addEventListener("click", () => {
-  if (state.abortController) {
-    state.abortController.abort();
-  }
+  if (state.abortController) state.abortController.abort();
 });
 
 modeFastBtn.addEventListener("click", () => {
@@ -621,7 +563,7 @@ clearChatBtn.addEventListener("click", () => {
   const chat = getActiveChat();
   if (!chat) return;
   chat.messages = [];
-  chat.title = "New Chat";
+  chat.title = "New chat";
   saveChats();
   renderSidebar();
   renderMessages();
@@ -637,17 +579,14 @@ settingsModal.addEventListener("click", (e) => {
 testEndpointBtn.addEventListener("click", async () => {
   const candidate = endpointInput.value.trim().replace(/\/+$/, "");
   testResult.className = "test-result";
-  testResult.textContent = "Testing connection...";
-  const res = await fetch(
-    `/api/health?endpoint=${encodeURIComponent(candidate)}`
-  ).then((r) => r.json());
-
+  testResult.textContent = "Testing...";
+  const res = await fetch(`/api/health?endpoint=${encodeURIComponent(candidate)}`).then((r) => r.json());
   if (res.online) {
     testResult.className = "test-result ok";
-    testResult.textContent = `Connected! Warm ping: ${res.latencyMs}ms`;
+    testResult.textContent = `Connected (${res.latencyMs}ms)`;
   } else {
     testResult.className = "test-result err";
-    testResult.textContent = `Failed: ${res.error || "Endpoint unreachable"}`;
+    testResult.textContent = `Unreachable: ${res.error || "failed"}`;
   }
 });
 
@@ -668,7 +607,6 @@ menuBtn.addEventListener("click", () => {
 
 sidebarBackdrop.addEventListener("click", closeMobileSidebar);
 
-// Bootstrap
 async function init() {
   state.enableThinking = localStorage.getItem(STORAGE_THINK_KEY) === "1";
   updateModeButtons();
@@ -682,8 +620,7 @@ async function init() {
     const savedEndpoint = localStorage.getItem(STORAGE_ENDPOINT_KEY);
     state.endpoint = savedEndpoint || cfg.defaultEndpoint;
     if (cfg.modelName) {
-      state.modelName = cfg.modelName;
-      modelNameLabel.textContent = cfg.modelName.split("/").pop();
+      modelNameLabel.textContent = "Qwen3-8B";
     }
     const health = await checkHealth(state.endpoint);
     if (!health.online && cfg.defaultEndpoint && state.endpoint !== cfg.defaultEndpoint) {
