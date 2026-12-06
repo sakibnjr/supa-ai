@@ -394,6 +394,11 @@ async function sendMessage() {
     renderSidebar();
   }
 
+  // Capture prior conversation turns before appending the new message
+  const history = chat.messages
+    .filter((m) => !m.error && !m.loading && m.content)
+    .map((m) => ({ role: m.role, content: m.content }));
+
   chat.messages.push({ role: "user", content: text });
   const pendingMsg = {
     role: "assistant",
@@ -419,6 +424,7 @@ async function sendMessage() {
       signal: state.abortController.signal,
       body: JSON.stringify({
         message: text,
+        history,
         endpoint: state.endpoint,
         enableThinking: state.enableThinking,
       }),

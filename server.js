@@ -5,7 +5,7 @@ const path = require("path");
 const PORT = Number(process.env.PORT) || 3003;
 const HOST = process.env.HOST || "127.0.0.1";
 const DEFAULT_GRADIO_URL = (
-  process.env.GRADIO_URL || "https://3c911dc4220e9a4484.gradio.live"
+  process.env.GRADIO_URL || "https://afef243e83cf563ffa.gradio.live"
 ).replace(/\/+$/, "");
 const MODEL_NAME = "huihui-ai/Huihui-Qwen3-8B-abliterated-v2";
 
@@ -115,9 +115,17 @@ function extractTextFromGradioData(parsed) {
   return String(parsed ?? "");
 }
 
-async function initGradioEvent(endpoint, message, enableThinking) {
-  // Try Gradio v6 v2 endpoint with enable_thinking first
+async function initGradioEvent(endpoint, message, enableThinking, history) {
+  const historyJson = Array.isArray(history) && history.length > 0
+    ? JSON.stringify(history.slice(-20))
+    : "";
+
+  // Try Gradio v6 v2 endpoint with enable_thinking + history_json first
   const attempts = [
+    {
+      url: `${endpoint}/gradio_api/call/v2/chat`,
+      body: { message, enable_thinking: Boolean(enableThinking), history_json: historyJson },
+    },
     {
       url: `${endpoint}/gradio_api/call/v2/chat`,
       body: { message, enable_thinking: Boolean(enableThinking) },
@@ -128,11 +136,11 @@ async function initGradioEvent(endpoint, message, enableThinking) {
     },
     {
       url: `${endpoint}/gradio_api/call/chat`,
-      body: { data: [message, Boolean(enableThinking)] },
+      body: { data: [message, Boolean(enableThinking), historyJson] },
     },
     {
       url: `${endpoint}/gradio_api/call/chat`,
-      body: { data: [message] },
+      body: { data: [message, Boolean(enableThinking)] },
     },
   ];
 
@@ -160,11 +168,11 @@ async function initGradioEvent(endpoint, message, enableThinking) {
   throw new Error(lastError);
 }
 
-async function streamGradioChat(endpoint, message, enableThinking, res, signal) {
+async function streamGradioChat(endpoint, message, enableThinking, history, res, signal) {
   const startedAt = Date.now();
   let firstTokenAt = null;
 
-  const eventId = await initGradioEvent(endpoint, message, enableThinking);
+  const eventId = await initGradioEvent(endpoint, message, enableThinking, history);
 
   const sseRes = await fetch(`${endpoint}/gradio_api/call/chat/${eventId}`, {
     headers: { Accept: "text/event-stream" },
@@ -362,12 +370,13 @@ const server = http.createServer(async (req, res) => {
       const message = typeof body.message === "string" ? body.message.trim() : "";
       const endpoint = normalizeEndpoint(body.endpoint);
       const enableThinking = Boolean(body.enableThinking);
+      const history = Array.isArray(body.history) ? body.history : [];
 
       if (!message) {
         return sendJson(res, 400, { error: "Message is required" });
       }
 
-      await streamGradioChat(endpoint, message, enableThinking, res, controller.signal);
+      await streamGradioChat(endpoint, message, enableThinking, history, res, controller.signal);
     } catch (err) {
       if (err.name === "AbortError") {
         if (!res.writableEnded) res.end();
