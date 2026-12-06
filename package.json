@@ -1,0 +1,18 @@
+{
+  "name": "supa-ai",
+  "version": "1.0.0",
+  "description": "Localhost web UI for running uncensored Qwen3-8B on Google Colab via Gradio API",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "keywords": [
+    "qwen",
+    "colab",
+    "gradio",
+    "ai-chat",
+    "localhost"
+  ],
+  "license": "MIT"
+}
