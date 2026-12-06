@@ -45,9 +45,18 @@ tests/
 ## Quick Start
 
 ```bash
-# Run tests
+# Install dev tooling (esbuild + TypeScript)
+npm install
+
+# Typecheck & bundle backend + frontend into dist/ (~40ms with esbuild)
+npm run build
+
+# Run automated tests (14 tests)
 npm test
 
-# Start the TypeScript agent server on http://localhost:3003
+# Start the bundled production server on http://localhost:3003
 npm start
+
+# Or run in watch/dev mode directly from TypeScript source
+npm run dev
 ```

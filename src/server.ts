@@ -1,6 +1,7 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { runAgentStream } from "./agent.ts";
 import { AGENT_TOOLS, listWorkspaceFiles } from "./tools.ts";
 import { listMemories, deleteMemory } from "./memory.ts";
@@ -15,7 +16,11 @@ const DEFAULT_ENDPOINT_URL = (
   "https://doctor-estate-clay-mechanical.trycloudflare.com"
 ).replace(/\/+$/, "");
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "huihui_ai/qwen3-abliterated:8b";
-const PUBLIC_DIR = path.resolve(process.cwd(), "public");
+const CURRENT_FILE = fileURLToPath(import.meta.url);
+const DIST_PUBLIC_DIR = path.resolve(path.dirname(CURRENT_FILE), "public");
+const PUBLIC_DIR = fs.existsSync(path.join(DIST_PUBLIC_DIR, "index.html"))
+  ? DIST_PUBLIC_DIR
+  : path.resolve(process.cwd(), "public");
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -246,10 +251,14 @@ export function createServer(): http.Server {
   });
 }
 
-if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, "/")}`) {
+const isDirectEntry =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(CURRENT_FILE);
+
+if (isDirectEntry) {
   const server = createServer();
   server.listen(PORT, HOST, () => {
-    console.log(`Supa AI Agent (TypeScript) running at http://localhost:${PORT}`);
+    console.log(`Supa AI Agent running at http://localhost:${PORT}`);
+    console.log(`Serving UI from: ${PUBLIC_DIR}`);
     console.log(`Default Colab Ollama endpoint: ${DEFAULT_ENDPOINT_URL}`);
     console.log(`Loaded ${AGENT_TOOLS.length} agent tools`);
   });

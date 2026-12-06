@@ -136,7 +136,7 @@ test("manage_tasks adds, lists, completes, and deletes tasks", async () => {
   const addRes = await executeTool("manage_tasks", { action: "add", title: "__test_task__" });
   assert.equal(addRes.ok, true);
   const idMatch = addRes.output.match(/\[([^\]]+)\]/);
-  assert.ok(idMatch);
+  if (!idMatch) assert.fail("Expected task id in output");
   const id = idMatch[1];
 
   const compRes = await executeTool("manage_tasks", { action: "complete", id });
