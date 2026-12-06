@@ -326,6 +326,34 @@ export async function runAgentStream(
         tool_name: toolName,
         content: result.output,
       });
+
+      // Fast path: if generate_image succeeded as the sole tool, return the image immediately
+      // without forcing a ~60s 35B LLM reload into VRAM just to echo the markdown link.
+      if (toolName === "generate_image" && result.ok && turn.toolCalls.length === 1) {
+        const imgMatch = result.output.match(/!\[[^\]]*\]\(\/api\/images\/[a-zA-Z0-9._-]+\.png\)/);
+        if (imgMatch) {
+          lastReply = imgMatch[0];
+          emit({
+            type: "delta",
+            reply: lastReply,
+            thinking: "",
+            isThinking: false,
+            ttftMs: firstTokenAt ? firstTokenAt - startedAt : null,
+            durationMs: Date.now() - startedAt,
+          });
+          emit({
+            type: "done",
+            reply: lastReply,
+            thinking: lastThinking,
+            truncatedThinking: false,
+            ttftMs: firstTokenAt ? firstTokenAt - startedAt : null,
+            durationMs: Date.now() - startedAt,
+            tokensPerSec: lastTokPerSec,
+            toolCount: totalToolCalls,
+          });
+          return;
+        }
+      }
     }
   }
 
