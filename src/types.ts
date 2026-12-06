@@ -62,6 +62,7 @@ export interface AgentStreamRequest {
   message: string;
   history?: Array<{ role: "user" | "assistant"; content: string }>;
   endpoint?: string;
+  imageEndpoint?: string;
   enableThinking?: boolean;
   enableTools?: boolean;
   systemPrompt?: string;

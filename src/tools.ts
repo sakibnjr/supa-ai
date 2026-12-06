@@ -11,6 +11,19 @@ import type { ToolDefinition, ToolExecutionResult } from "./types.ts";
 const execFileAsync = promisify(execFile);
 
 export const WORKSPACE_DIR = path.resolve(process.cwd(), "agent_workspace");
+export const IMAGES_DIR = path.join(WORKSPACE_DIR, "images");
+
+let activeImageEndpoint = (
+  process.env.IMAGE_ENDPOINT_URL || "https://dragon-dec-tampa-store.trycloudflare.com"
+).replace(/\/+$/, "");
+
+export function setImageEndpoint(url: string): void {
+  activeImageEndpoint = (url || "").trim().replace(/\/+$/, "");
+}
+
+export function getImageEndpoint(): string {
+  return activeImageEndpoint;
+}
 
 function ensureWorkspace(): void {
   if (!fs.existsSync(WORKSPACE_DIR)) {
@@ -473,6 +486,63 @@ function rHasVal(rows: string[][], ci: number): boolean {
   return rows.some((r) => r[ci] !== undefined && r[ci] !== "");
 }
 
+async function runGenerateImage(
+  prompt: string,
+  width?: number,
+  height?: number,
+  steps?: number
+): Promise<string> {
+  const cleanPrompt = prompt.trim();
+  if (!cleanPrompt) throw new Error("Image prompt is required");
+  if (!activeImageEndpoint) {
+    throw new Error("Image generation server URL is not configured. Set it in Agent Settings.");
+  }
+
+  const w = Math.min(Math.max(Number(width) || 512, 256), 768);
+  const h = Math.min(Math.max(Number(height) || 512, 256), 768);
+  const numSteps = Math.min(Math.max(Number(steps) || 4, 1), 8);
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 90000);
+  try {
+    const res = await fetch(`${activeImageEndpoint}/generate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        prompt: cleanPrompt,
+        width: w,
+        height: h,
+        steps: numSteps,
+      }),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      throw new Error(`Image server HTTP ${res.status}: ${errText.slice(0, 180)}`);
+    }
+
+    const data = (await res.json()) as { image_base64?: string; duration_ms?: number; error?: string };
+    if (data.error) throw new Error(data.error);
+    if (!data.image_base64) throw new Error("Image server did not return image_base64");
+
+    fs.mkdirSync(IMAGES_DIR, { recursive: true });
+    const filename = `img_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}.png`;
+    const fullPath = path.join(IMAGES_DIR, filename);
+    fs.writeFileSync(fullPath, Buffer.from(data.image_base64, "base64"));
+
+    const imageUrl = `/api/images/${filename}`;
+    return `Image generated successfully (${w}x${h}, ${numSteps} steps${data.duration_ms ? `, ${(data.duration_ms / 1000).toFixed(1)}s` : ""}).\nInclude this exact Markdown image in your final response:\n![${cleanPrompt.slice(0, 80)}](${imageUrl})`;
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error("Image generation timed out after 90s");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export const AGENT_TOOLS: ToolDefinition[] = [
   {
     type: "function",
@@ -670,6 +740,22 @@ export const AGENT_TOOLS: ToolDefinition[] = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "generate_image",
+      description: "Generate an image from a text prompt using the Colab SDXL-Turbo image generation model. Always use this tool when the user asks to generate, create, draw, or render an image, and include the returned Markdown image link in your reply.",
+      parameters: {
+        type: "object",
+        properties: {
+          prompt: { type: "string", description: "Detailed visual description of the image to generate" },
+          width: { type: "number", description: "Image width in pixels (default 512, max 768)" },
+          height: { type: "number", description: "Image height in pixels (default 512, max 768)" },
+        },
+        required: ["prompt"],
+      },
+    },
+  },
 ];
 
 export async function executeTool(
@@ -777,6 +863,15 @@ export async function executeTool(
       }
       case "summarize_csv": {
         output = runSummarizeCsv(String(args.path || ""));
+        break;
+      }
+      case "generate_image": {
+        output = await runGenerateImage(
+          String(args.prompt || ""),
+          typeof args.width === "number" ? args.width : undefined,
+          typeof args.height === "number" ? args.height : undefined,
+          typeof args.steps === "number" ? args.steps : undefined
+        );
         break;
       }
       default:

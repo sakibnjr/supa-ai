@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runAgentStream } from "./agent.ts";
-import { AGENT_TOOLS, listWorkspaceFiles } from "./tools.ts";
+import { AGENT_TOOLS, IMAGES_DIR, listWorkspaceFiles, setImageEndpoint, getImageEndpoint } from "./tools.ts";
 import { listMemories, deleteMemory } from "./memory.ts";
 import { listTasks, toggleTask, deleteTask } from "./tasks.ts";
 import type { AgentStreamEvent, AgentStreamRequest, HealthResult } from "./types.ts";
@@ -13,7 +13,7 @@ const HOST = process.env.HOST || (process.env.PORT ? "0.0.0.0" : "127.0.0.1");
 const DEFAULT_ENDPOINT_URL = (
   process.env.ENDPOINT_URL ||
   process.env.GRADIO_URL ||
-  "https://doctor-estate-clay-mechanical.trycloudflare.com"
+  "https://amended-apnic-realm-byte.trycloudflare.com"
 ).replace(/\/+$/, "");
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "huihui_ai/qwen3-abliterated:8b";
 const CURRENT_FILE = fileURLToPath(import.meta.url);
@@ -129,6 +129,7 @@ export function createServer(): http.Server {
     if (method === "GET" && url.pathname === "/api/config") {
       return sendJson(res, 200, {
         defaultEndpoint: DEFAULT_ENDPOINT_URL,
+        defaultImageEndpoint: getImageEndpoint(),
         modelName: "Qwen3-8B",
         ollamaModel: OLLAMA_MODEL,
         backend: "ollama",
@@ -182,6 +183,29 @@ export function createServer(): http.Server {
       return sendJson(res, deleted ? 200 : 404, { deleted, id });
     }
 
+    if (method === "GET" && url.pathname.startsWith("/api/images/")) {
+      const filename = path.basename(decodeURIComponent(url.pathname.slice("/api/images/".length)));
+      if (!/^[a-zA-Z0-9._-]+\.png$/.test(filename)) {
+        res.writeHead(400);
+        res.end("Invalid image name");
+        return;
+      }
+      const fullPath = path.join(IMAGES_DIR, filename);
+      fs.readFile(fullPath, (err, content) => {
+        if (err) {
+          res.writeHead(404);
+          res.end("Image not found");
+          return;
+        }
+        res.writeHead(200, {
+          "Content-Type": "image/png",
+          "Cache-Control": "public, max-age=86400",
+        });
+        res.end(content);
+      });
+      return;
+    }
+
     if (method === "POST" && url.pathname === "/api/chat/stream") {
       const controller = new AbortController();
       res.on("close", () => {
@@ -196,6 +220,9 @@ export function createServer(): http.Server {
         }
 
         const endpoint = normalizeEndpoint(body.endpoint);
+        if (typeof body.imageEndpoint === "string" && body.imageEndpoint.trim()) {
+          setImageEndpoint(body.imageEndpoint);
+        }
 
         res.writeHead(200, {
           "Content-Type": "text/event-stream; charset=utf-8",

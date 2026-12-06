@@ -1,10 +1,21 @@
 const STORAGE_CHATS_KEY = "supa_ai_chats_v1";
 const STORAGE_ENDPOINT_KEY = "supa_ai_endpoint_v1";
+const STORAGE_IMAGE_ENDPOINT_KEY = "supa_ai_image_endpoint_v1";
 const STORAGE_THINK_KEY = "supa_ai_think_mode_v1";
 const STORAGE_TOOLS_KEY = "supa_ai_tools_mode_v1";
 const STORAGE_SYSTEM_KEY = "supa_ai_system_prompt_v1";
 
 const TASK_CATEGORIES = [
+  {
+    id: "image",
+    label: "Create image",
+    icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>`,
+    suggestions: [
+      "Generate a cinematic cyberpunk street in Dhaka at night in the rain, neon reflections, ultra detailed",
+      "Create a minimalist studio product photo of a matte black mechanical keyboard on dark oak desk",
+      "Draw a cozy futuristic rooftop garden overlooking a glowing skyline at sunset",
+    ],
+  },
   {
     id: "search",
     label: "Search web",
@@ -72,6 +83,7 @@ const state = {
   activeChatId: null,
   activeTaskId: null,
   endpoint: "",
+  imageEndpoint: "",
   systemPrompt: "",
   userName: "",
   enableThinking: false,
@@ -112,6 +124,7 @@ const settingsModal = document.getElementById("settingsModal");
 const openSettingsBtn = document.getElementById("openSettingsBtn");
 const closeSettingsBtn = document.getElementById("closeSettingsBtn");
 const endpointInput = document.getElementById("endpointInput");
+const imageEndpointInput = document.getElementById("imageEndpointInput");
 const systemPromptInput = document.getElementById("systemPromptInput");
 const testEndpointBtn = document.getElementById("testEndpointBtn");
 const saveSettingsBtn = document.getElementById("saveSettingsBtn");
@@ -217,6 +230,11 @@ function renderMarkdown(text) {
   });
 
   src = escapeHtml(src);
+  src = src.replace(
+    /!\[([^\]]*)\]\((\/api\/images\/[a-zA-Z0-9._-]+\.png)\)/g,
+    (_, alt, url) =>
+      `<div class="gen-image-card"><a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${alt}" loading="lazy" /></a><div class="gen-image-bar"><span>SDXL-Turbo</span><a class="gen-image-dl" href="${url}" download>Download PNG</a></div></div>`
+  );
   src = src.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
   src = src.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   src = src.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
@@ -509,6 +527,21 @@ function buildMessageElement(msg) {
     body.appendChild(mdWrap);
   }
 
+  // Fallback: if generate_image succeeded and the LLM omitted the markdown link, render the image cleanly
+  if (Array.isArray(msg.tools)) {
+    for (const tool of msg.tools) {
+      if (tool.name === "generate_image" && tool.ok && typeof tool.output === "string") {
+        const m = tool.output.match(/(\/api\/images\/[a-zA-Z0-9._-]+\.png)/);
+        if (m && !(msg.content || "").includes(m[1])) {
+          const card = document.createElement("div");
+          card.className = "gen-image-card";
+          card.innerHTML = `<a href="${m[1]}" target="_blank" rel="noopener"><img src="${m[1]}" alt="Generated image" loading="lazy" /></a><div class="gen-image-bar"><span>SDXL-Turbo</span><a class="gen-image-dl" href="${m[1]}" download>Download PNG</a></div>`;
+          body.appendChild(card);
+        }
+      }
+    }
+  }
+
   if (!msg.error) {
     const footer = document.createElement("div");
     footer.className = "msg-footer";
@@ -574,7 +607,7 @@ function setGenerating(active) {
 function updateModeButtons() {
   toolsToggleBtn.classList.toggle("active", state.enableTools);
   reasonToggleBtn.classList.toggle("active", state.enableThinking);
-  agentSubLabel.textContent = state.enableTools ? "Agent · 14 tools" : "Chat · Tools off";
+  agentSubLabel.textContent = state.enableTools ? "Agent · 15 tools" : "Chat · Tools off";
 }
 
 async function sendMessage() {
@@ -647,6 +680,7 @@ async function sendMessage() {
         message: fullMessage,
         history,
         endpoint: state.endpoint,
+        imageEndpoint: state.imageEndpoint,
         enableThinking: state.enableThinking,
         enableTools: state.enableTools,
         systemPrompt: state.systemPrompt,
@@ -875,6 +909,7 @@ function exportActiveChat() {
 
 function openSettings() {
   endpointInput.value = state.endpoint;
+  imageEndpointInput.value = state.imageEndpoint;
   systemPromptInput.value = state.systemPrompt;
   testResult.className = "test-result hidden";
   settingsModal.classList.remove("hidden");
@@ -984,6 +1019,9 @@ saveSettingsBtn.addEventListener("click", () => {
     localStorage.setItem(STORAGE_ENDPOINT_KEY, next);
     checkHealth(next);
   }
+  const nextImg = imageEndpointInput.value.trim().replace(/\/+$/, "");
+  state.imageEndpoint = nextImg;
+  localStorage.setItem(STORAGE_IMAGE_ENDPOINT_KEY, nextImg);
   state.systemPrompt = systemPromptInput.value.trim();
   localStorage.setItem(STORAGE_SYSTEM_KEY, state.systemPrompt);
   closeSettings();
@@ -1011,6 +1049,8 @@ async function init() {
     const cfg = await fetch("/api/config").then((r) => r.json());
     const savedEndpoint = localStorage.getItem(STORAGE_ENDPOINT_KEY);
     state.endpoint = savedEndpoint || cfg.defaultEndpoint;
+    const savedImg = localStorage.getItem(STORAGE_IMAGE_ENDPOINT_KEY);
+    state.imageEndpoint = savedImg || cfg.defaultImageEndpoint || "";
     const health = await checkHealth(state.endpoint);
     if (!health.online && cfg.defaultEndpoint && state.endpoint !== cfg.defaultEndpoint) {
       state.endpoint = cfg.defaultEndpoint;
@@ -1019,6 +1059,7 @@ async function init() {
     }
   } catch {
     state.endpoint = localStorage.getItem(STORAGE_ENDPOINT_KEY) || "";
+    state.imageEndpoint = localStorage.getItem(STORAGE_IMAGE_ENDPOINT_KEY) || "";
     checkHealth();
   }
 
