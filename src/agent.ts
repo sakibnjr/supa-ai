@@ -71,12 +71,64 @@ interface OllamaTurnResult {
   tokensPerSec: number | null;
 }
 
+function selectRelevantTools(message: string): typeof AGENT_TOOLS {
+  const text = message.toLowerCase();
+  const matched = new Set<string>();
+
+  if (/\b(image|photo|picture|draw|paint|render|illustration|portrait|wallpaper|logo|chobi|pic|chroma|flux)\b/i.test(text)) {
+    matched.add("generate_image");
+  }
+  if (/https?:\/\/|\b(url|website|webpage|site|link|fetch|scrape|read page)\b/i.test(text)) {
+    matched.add("fetch_url");
+    matched.add("audit_security_headers");
+    matched.add("dns_tls_check");
+  }
+  if (/\b(search|google|latest|news|today|current|price|weather|who is|what is the latest|find online|web)\b/i.test(text)) {
+    matched.add("web_search");
+    matched.add("fetch_url");
+  }
+  if (/\b(header|headers|hsts|csp|ssl|tls|dns|spf|dmarc|certificate|audit|security|harden)\b/i.test(text)) {
+    matched.add("audit_security_headers");
+    matched.add("dns_tls_check");
+    matched.add("analyze_code");
+  }
+  if (/\b(run|execute|calculate|compute|math|fibonacci|benchmark|script|js|javascript|node)\b/i.test(text)) {
+    matched.add("run_code");
+    matched.add("analyze_code");
+  }
+  if (/\b(file|files|workspace|save to|write|read|csv|txt|json|folder|list files)\b/i.test(text)) {
+    matched.add("write_file");
+    matched.add("read_file");
+    matched.add("list_files");
+    matched.add("summarize_csv");
+    matched.add("analyze_code");
+  }
+  if (/\b(task|tasks|todo|to-do|remind|checklist)\b/i.test(text)) {
+    matched.add("manage_tasks");
+  }
+  if (/\b(remember|memory|recall|forget|my name|prefer)\b/i.test(text)) {
+    matched.add("save_memory");
+    matched.add("recall_memory");
+  }
+  if (/\b(time|date|day|clock|koyta|tarikh)\b/i.test(text)) {
+    matched.add("get_current_time");
+  }
+  if (/\b(gpu|vram|colab|kaggle|compute unit|cu|ram|uptime|status)\b/i.test(text)) {
+    matched.add("get_colab_status");
+  }
+
+  if (matched.size === 0) {
+    return [];
+  }
+  return AGENT_TOOLS.filter((t) => matched.has(t.function.name));
+}
+
 async function streamSingleOllamaTurn(
   endpoint: string,
   model: string,
   messages: ChatMessage[],
   enableThinking: boolean,
-  enableTools: boolean,
+  toolsForTurn: typeof AGENT_TOOLS,
   startedAt: number,
   getFirstTokenAt: () => number | null,
   setFirstTokenAt: (t: number) => void,
@@ -88,16 +140,17 @@ async function streamSingleOllamaTurn(
     messages,
     stream: true,
     think: Boolean(enableThinking),
-    keep_alive: "30m",
+    keep_alive: "60m",
     options: {
+      num_ctx: 8192,
       temperature: 0.7,
       top_p: 0.9,
       num_predict: 1200,
     },
   };
 
-  if (enableTools) {
-    body.tools = AGENT_TOOLS;
+  if (toolsForTurn.length > 0) {
+    body.tools = toolsForTurn;
   }
 
   const upstream = await fetch(`${endpoint}/api/chat`, {
@@ -246,15 +299,17 @@ export async function runAgentStream(
   let lastTokPerSec: number | null = null;
   const seenToolCalls = new Set<string>();
 
+  const selectedTools = enableTools ? selectRelevantTools(req.message) : [];
+
   for (let step = 0; step < MAX_AGENT_STEPS; step++) {
-    const allowToolsThisStep = enableTools && step < MAX_AGENT_STEPS - 1;
+    const toolsThisStep = step < MAX_AGENT_STEPS - 1 ? selectedTools : [];
 
     const turn = await streamSingleOllamaTurn(
       endpoint,
       model,
       messages,
       enableThinking,
-      allowToolsThisStep,
+      toolsThisStep,
       startedAt,
       () => firstTokenAt,
       (t) => { firstTokenAt = t; },
