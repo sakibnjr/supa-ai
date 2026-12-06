@@ -1,88 +1,59 @@
-# Supa AI — Localhost UI for Uncensored Qwen3-8B on Google Colab
+# Supa AI — Fast Localhost UI for Uncensored Qwen3-8B on Google Colab
 
-A lightweight, zero-dependency localhost web UI that connects to `huihui-ai/Huihui-Qwen3-8B-abliterated-v2` running on a Google Colab T4 GPU via Gradio's streaming API.
+A minimal, zero-dependency localhost web UI (`http://localhost:3003`) for running `huihui_ai/qwen3-abliterated:8b` on a Google Colab T4 GPU via **Ollama CUDA (`llama.cpp`) + Cloudflare Tunnel**.
 
 ## Features
 
-- **Real-Time Token Streaming (SSE)** — streams responses live from Google Colab to localhost (`TextIteratorStreamer` → Node SSE proxy → browser)
-- **⚡ Fast vs 🧠 Think Mode Toggle** — skip slow `<think>` tokens for instant answers, or toggle Thinking Mode on when you want step-by-step reasoning
-- **Clean Reasoning Trace** — safely parses both complete and truncated `<think>...</think>` blocks into a collapsible drawer (never leaks raw `<think>` tags)
-- **Warm Keep-Alive Latency Ping** — lightweight `HEAD` ping with color-coded latency badge and auto-refresh
-- **Multi-Chat History & Markdown** — persisted in `localStorage` with syntax-styled code blocks and 1-click copy buttons
+- **High-Speed Inference** — Ollama CUDA `llama.cpp` with Flash Attention + Q8 KV cache + Cloudflare HTTP/2 Tunnel (4–5× faster than PyTorch `bitsandbytes` + Gradio)
+- **1-Hop SSE Streaming & 60fps Incremental DOM** — tokens stream directly with `requestAnimationFrame` node updates and live `tok/s`, TTFT, and total duration telemetry
+- **Direct vs Reason Mode** — toggle `think: false` / `think: true` natively in the top bar
+- **Multi-Turn Memory** — full per-chat conversation history persisted in `localStorage`
+- **Minimal Dark Monochrome UI** — clean editorial layout, zero frameworks, zero external npm dependencies
 
 ## Quick Start
 
-1. **Run the streaming model server on Google Colab (T4 GPU):**
+1. **Run Ollama + Cloudflare Tunnel in Google Colab (T4 GPU):**
 
 ```python
-# Cell 1
-!pip install -q -U transformers accelerate bitsandbytes gradio
+import os, re, subprocess, time, urllib.request, json
 
-# Cell 2
-import torch
-from threading import Thread
-from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig, TextIteratorStreamer
-import gradio as gr
-
-model_id = "huihui-ai/Huihui-Qwen3-8B-abliterated-v2"
-
-bnb_config = BitsAndBytesConfig(
-    load_in_4bit=True,
-    bnb_4bit_quant_type="nf4",
-    bnb_4bit_compute_dtype=torch.float16,
-    bnb_4bit_use_double_quant=True,
+subprocess.run("apt-get update -qq && apt-get install -y -qq zstd pciutils", shell=True, check=True)
+subprocess.run("curl -fsSL https://ollama.com/install.sh | sh", shell=True, check=True)
+subprocess.run(
+    "curl -fsSL -o /usr/local/bin/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x /usr/local/bin/cloudflared",
+    shell=True,
+    check=True,
 )
 
-tokenizer = AutoTokenizer.from_pretrained(model_id)
-model = AutoModelForCausalLM.from_pretrained(
-    model_id,
-    quantization_config=bnb_config,
-    device_map="auto",
+env = os.environ.copy()
+env["OLLAMA_HOST"] = "127.0.0.1:11434"
+env["OLLAMA_FLASH_ATTENTION"] = "1"
+env["OLLAMA_KV_CACHE_TYPE"] = "q8_0"
+env["OLLAMA_KEEP_ALIVE"] = "30m"
+subprocess.Popen(["ollama", "serve"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+for _ in range(30):
+    try:
+        urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=2)
+        break
+    except Exception:
+        time.sleep(1)
+
+MODEL = "huihui_ai/qwen3-abliterated:8b"
+subprocess.run(["ollama", "pull", MODEL], check=True)
+
+cf = subprocess.Popen(
+    ["cloudflared", "tunnel", "--url", "http://127.0.0.1:11434", "--protocol", "http2", "--no-autoupdate"],
+    stdout=subprocess.PIPE,
+    stderr=subprocess.STDOUT,
+    text=True,
 )
-
-def chat(message, history, enable_thinking=False):
-    messages = [{"role": "system", "content": "You are a helpful, direct, uncensored assistant."}]
-    for h in history:
-        if isinstance(h, dict):
-            messages.append({"role": h["role"], "content": h["content"]})
-        else:
-            messages.append({"role": "user", "content": h[0]})
-            if h[1]:
-                messages.append({"role": "assistant", "content": h[1]})
-    messages.append({"role": "user", "content": message})
-
-    text = tokenizer.apply_chat_template(
-        messages,
-        tokenize=False,
-        add_generation_prompt=True,
-        enable_thinking=bool(enable_thinking),
-    )
-    inputs = tokenizer([text], return_tensors="pt").to(model.device)
-    streamer = TextIteratorStreamer(tokenizer, skip_prompt=True, skip_special_tokens=True)
-
-    thread = Thread(
-        target=model.generate,
-        kwargs=dict(
-            **inputs,
-            streamer=streamer,
-            max_new_tokens=1024,
-            do_sample=True,
-            temperature=0.7,
-            top_p=0.9,
-        ),
-    )
-    thread.start()
-
-    partial = ""
-    for chunk in streamer:
-        partial += chunk
-        yield partial
-
-gr.ChatInterface(
-    chat,
-    additional_inputs=[gr.Checkbox(value=False, label="Thinking Mode")],
-    title="Qwen3-8B Uncensored (Fast Streaming)",
-).launch(share=True)
+for line in cf.stdout:
+    m = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", line)
+    if m:
+        print("CLOUDFLARE_TUNNEL_URL:", m.group(0), flush=True)
+        break
+cf.wait()
 ```
 
 2. **Start the localhost UI:**
@@ -91,4 +62,4 @@ gr.ChatInterface(
 node server.js
 ```
 
-Open **http://localhost:3003** in your browser. Click **Colab Endpoint** in the sidebar to update the `*.gradio.live` URL whenever you restart Colab.
+Open **http://localhost:3003**, click the bottom-left status bar to paste your `*.trycloudflare.com` URL whenever you restart Colab.

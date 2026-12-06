@@ -335,8 +335,9 @@ function buildMessageElement(msg) {
       status.innerHTML = `<span class="state-dot active"></span><span>${msg.loading ? "Generating..." : "Streaming..."}</span>`;
     } else {
       const parts = ["Done"];
-      if (msg.ttftMs) parts.push(`${(msg.ttftMs / 1000).toFixed(1)}s first token`);
-      if (msg.durationMs) parts.push(`${(msg.durationMs / 1000).toFixed(1)}s total`);
+      if (msg.tokensPerSec) parts.push(`${msg.tokensPerSec} tok/s`);
+      if (msg.ttftMs) parts.push(`${(msg.ttftMs / 1000).toFixed(2)}s TTFT`);
+      if (msg.durationMs) parts.push(`${(msg.durationMs / 1000).toFixed(1)}s`);
       status.innerHTML = `<span class="state-dot"></span><span>${parts.join(" · ")}</span>`;
     }
 
@@ -414,6 +415,25 @@ async function sendMessage() {
   autoResizeTextarea();
   renderMessages();
 
+  // Keep reference to the single active assistant node for 60fps incremental updates
+  let activeRow = messagesContainer.lastElementChild;
+  let rafScheduled = false;
+  const scheduleStreamPaint = () => {
+    if (rafScheduled) return;
+    rafScheduled = true;
+    requestAnimationFrame(() => {
+      rafScheduled = false;
+      const nextRow = buildMessageElement(pendingMsg);
+      if (activeRow && activeRow.parentNode === messagesContainer) {
+        messagesContainer.replaceChild(nextRow, activeRow);
+      } else {
+        messagesContainer.appendChild(nextRow);
+      }
+      activeRow = nextRow;
+      scrollToBottom();
+    });
+  };
+
   setGenerating(true);
   state.abortController = new AbortController();
 
@@ -459,8 +479,9 @@ async function sendMessage() {
         pendingMsg.truncatedThinking = Boolean(payload.truncatedThinking);
         pendingMsg.ttftMs = payload.ttftMs || pendingMsg.ttftMs;
         pendingMsg.durationMs = payload.durationMs || pendingMsg.durationMs;
+        pendingMsg.tokensPerSec = payload.tokensPerSec || pendingMsg.tokensPerSec;
         pendingMsg.streaming = !payload.done;
-        renderMessages();
+        scheduleStreamPaint();
       }
     }
 
