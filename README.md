@@ -91,4 +91,4 @@ gr.ChatInterface(
 node server.js
 ```
 
-Open **http://localhost:3000** in your browser. Click **Colab Endpoint** in the sidebar to update the `*.gradio.live` URL whenever you restart Colab.
+Open **http://localhost:3003** in your browser. Click **Colab Endpoint** in the sidebar to update the `*.gradio.live` URL whenever you restart Colab.
