@@ -5,8 +5,8 @@ import { deleteMemory, listMemories } from "../src/memory.ts";
 import { extractThinkingAndReply } from "../src/agent.ts";
 import { createServer } from "../src/server.ts";
 
-test("registers all 15 agent tools", () => {
-  assert.equal(AGENT_TOOLS.length, 15);
+test("registers all 16 agent tools", () => {
+  assert.equal(AGENT_TOOLS.length, 16);
   const names = AGENT_TOOLS.map((t) => t.function.name);
   for (const expected of [
     "get_current_time",
@@ -24,6 +24,7 @@ test("registers all 15 agent tools", () => {
     "manage_tasks",
     "summarize_csv",
     "generate_image",
+    "get_colab_status",
   ]) {
     assert.ok(names.includes(expected), `Missing tool: ${expected}`);
   }
@@ -166,10 +167,10 @@ test("HTTP server exposes config, tools, memory, tasks, and workspace APIs", asy
 
   try {
     const cfg = await fetch(`${base}/api/config`).then((r) => r.json());
-    assert.equal(cfg.toolCount, 15);
+    assert.equal(cfg.toolCount, 16);
 
     const tools = await fetch(`${base}/api/tools`).then((r) => r.json());
-    assert.equal(tools.length, 15);
+    assert.equal(tools.length, 16);
 
     const mem = await fetch(`${base}/api/memory`).then((r) => r.json());
     assert.ok(Array.isArray(mem.memories));

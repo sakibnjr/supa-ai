@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Supa AI</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -36,6 +36,7 @@
           </span>
           <span class="latency-text" id="latencyBadge"></span>
         </button>
+        <div class="gpu-stats-line" id="gpuStatsLine">GPU: checking...</div>
       </div>
     </aside>
 
@@ -52,7 +53,7 @@
           </button>
           <span class="model-title" id="modelNameLabel">Qwen3-8B</span>
           <span class="model-divider">/</span>
-          <span class="model-sub" id="agentSubLabel">Agent · 15 tools</span>
+          <span class="model-sub" id="agentSubLabel">Agent · 16 tools</span>
         </div>
 
         <div class="topbar-right">
@@ -165,12 +166,21 @@
           type="url"
           placeholder="https://xxxx.trycloudflare.com"
         />
-        <label class="field-label" for="imageEndpointInput" style="margin-top: 8px;">Colab Image Model URL (SDXL-Turbo)</label>
+        <label class="field-label" for="imageEndpointInput" style="margin-top: 8px;">Colab Image Model URL (RealVisXL)</label>
         <input
           id="imageEndpointInput"
           class="text-input"
           type="url"
           placeholder="https://yyyy.trycloudflare.com"
+        />
+        <label class="field-label" for="computeUnitsInput" style="margin-top: 8px;">Colab Compute Units Balance (0 = Free Tier)</label>
+        <input
+          id="computeUnitsInput"
+          class="text-input"
+          type="number"
+          min="0"
+          step="1"
+          placeholder="0"
         />
         <label class="field-label" for="systemPromptInput" style="margin-top: 8px;">Custom System Prompt (optional)</label>
         <textarea

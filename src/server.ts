@@ -3,7 +3,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runAgentStream } from "./agent.ts";
-import { AGENT_TOOLS, IMAGES_DIR, listWorkspaceFiles, setImageEndpoint, getImageEndpoint } from "./tools.ts";
+import {
+  AGENT_TOOLS,
+  IMAGES_DIR,
+  listWorkspaceFiles,
+  setImageEndpoint,
+  getImageEndpoint,
+  setComputeUnits,
+  getComputeUnits,
+  fetchColabStats,
+} from "./tools.ts";
 import { listMemories, deleteMemory } from "./memory.ts";
 import { listTasks, toggleTask, deleteTask } from "./tasks.ts";
 import type { AgentStreamEvent, AgentStreamRequest, HealthResult } from "./types.ts";
@@ -13,7 +22,7 @@ const HOST = process.env.HOST || (process.env.PORT ? "0.0.0.0" : "127.0.0.1");
 const DEFAULT_ENDPOINT_URL = (
   process.env.ENDPOINT_URL ||
   process.env.GRADIO_URL ||
-  "https://amended-apnic-realm-byte.trycloudflare.com"
+  "https://shakira-guide-annotated-shared.trycloudflare.com"
 ).replace(/\/+$/, "");
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "huihui_ai/qwen3-abliterated:8b";
 const CURRENT_FILE = fileURLToPath(import.meta.url);
@@ -130,11 +139,20 @@ export function createServer(): http.Server {
       return sendJson(res, 200, {
         defaultEndpoint: DEFAULT_ENDPOINT_URL,
         defaultImageEndpoint: getImageEndpoint(),
+        computeUnits: getComputeUnits(),
         modelName: "Qwen3-8B",
         ollamaModel: OLLAMA_MODEL,
         backend: "ollama",
         toolCount: AGENT_TOOLS.length,
       });
+    }
+
+    if (method === "GET" && url.pathname === "/api/colab-stats") {
+      const cuParam = url.searchParams.get("cu");
+      if (cuParam !== null && cuParam !== "") {
+        setComputeUnits(Number(cuParam));
+      }
+      return sendJson(res, 200, await fetchColabStats());
     }
 
     if (method === "GET" && url.pathname === "/api/health") {

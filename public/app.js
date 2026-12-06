@@ -1,6 +1,7 @@
 const STORAGE_CHATS_KEY = "supa_ai_chats_v1";
 const STORAGE_ENDPOINT_KEY = "supa_ai_endpoint_v1";
 const STORAGE_IMAGE_ENDPOINT_KEY = "supa_ai_image_endpoint_v1";
+const STORAGE_CU_KEY = "supa_ai_compute_units_v1";
 const STORAGE_THINK_KEY = "supa_ai_think_mode_v1";
 const STORAGE_TOOLS_KEY = "supa_ai_tools_mode_v1";
 const STORAGE_SYSTEM_KEY = "supa_ai_system_prompt_v1";
@@ -84,6 +85,7 @@ const state = {
   activeTaskId: null,
   endpoint: "",
   imageEndpoint: "",
+  computeUnits: 0,
   systemPrompt: "",
   userName: "",
   enableThinking: false,
@@ -104,6 +106,7 @@ const exportChatBtn = document.getElementById("exportChatBtn");
 const statusDot = document.getElementById("statusDot");
 const statusText = document.getElementById("statusText");
 const latencyBadge = document.getElementById("latencyBadge");
+const gpuStatsLine = document.getElementById("gpuStatsLine");
 const agentSubLabel = document.getElementById("agentSubLabel");
 const toolsToggleBtn = document.getElementById("toolsToggleBtn");
 const reasonToggleBtn = document.getElementById("reasonToggleBtn");
@@ -125,6 +128,7 @@ const openSettingsBtn = document.getElementById("openSettingsBtn");
 const closeSettingsBtn = document.getElementById("closeSettingsBtn");
 const endpointInput = document.getElementById("endpointInput");
 const imageEndpointInput = document.getElementById("imageEndpointInput");
+const computeUnitsInput = document.getElementById("computeUnitsInput");
 const systemPromptInput = document.getElementById("systemPromptInput");
 const testEndpointBtn = document.getElementById("testEndpointBtn");
 const saveSettingsBtn = document.getElementById("saveSettingsBtn");
@@ -233,7 +237,7 @@ function renderMarkdown(text) {
   src = src.replace(
     /!\[([^\]]*)\]\((\/api\/images\/[a-zA-Z0-9._-]+\.png)\)/g,
     (_, alt, url) =>
-      `<div class="gen-image-card"><a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${alt}" loading="lazy" /></a><div class="gen-image-bar"><span>SDXL-Turbo</span><a class="gen-image-dl" href="${url}" download>Download PNG</a></div></div>`
+      `<div class="gen-image-card"><a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${alt}" loading="lazy" /></a><div class="gen-image-bar"><span>RealVisXL V4.0</span><a class="gen-image-dl" href="${url}" download>Download PNG</a></div></div>`
   );
   src = src.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
   src = src.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
@@ -535,7 +539,7 @@ function buildMessageElement(msg) {
         if (m && !(msg.content || "").includes(m[1])) {
           const card = document.createElement("div");
           card.className = "gen-image-card";
-          card.innerHTML = `<a href="${m[1]}" target="_blank" rel="noopener"><img src="${m[1]}" alt="Generated image" loading="lazy" /></a><div class="gen-image-bar"><span>SDXL-Turbo</span><a class="gen-image-dl" href="${m[1]}" download>Download PNG</a></div>`;
+          card.innerHTML = `<a href="${m[1]}" target="_blank" rel="noopener"><img src="${m[1]}" alt="Generated image" loading="lazy" /></a><div class="gen-image-bar"><span>RealVisXL V4.0</span><a class="gen-image-dl" href="${m[1]}" download>Download PNG</a></div>`;
           body.appendChild(card);
         }
       }
@@ -607,7 +611,7 @@ function setGenerating(active) {
 function updateModeButtons() {
   toolsToggleBtn.classList.toggle("active", state.enableTools);
   reasonToggleBtn.classList.toggle("active", state.enableThinking);
-  agentSubLabel.textContent = state.enableTools ? "Agent · 15 tools" : "Chat · Tools off";
+  agentSubLabel.textContent = state.enableTools ? "Agent · 16 tools" : "Chat · Tools off";
 }
 
 async function sendMessage() {
@@ -777,6 +781,28 @@ async function sendMessage() {
   }
 }
 
+async function refreshColabStats() {
+  try {
+    const res = await fetch(`/api/colab-stats?cu=${encodeURIComponent(state.computeUnits)}`);
+    const s = await res.json();
+    if (!s.online) {
+      gpuStatsLine.textContent = state.computeUnits > 0
+        ? `CU: ${state.computeUnits} · GPU offline`
+        : "Free T4 · 0 CU · offline";
+      return;
+    }
+    const shortGpu = String(s.gpu_name || "GPU").replace(/Tesla |NVIDIA /gi, "");
+    const vramUsed = ((s.vram_used_mb || 0) / 1024).toFixed(1);
+    const vramTot = ((s.vram_total_mb || 0) / 1024).toFixed(0);
+    const cuLabel = s.compute_units_configured > 0
+      ? `${s.estimated_cu_remaining} CU left`
+      : "0 CU (Free)";
+    gpuStatsLine.textContent = `${shortGpu} · ${cuLabel} · ${vramUsed}/${vramTot}GB`;
+  } catch {
+    gpuStatsLine.textContent = "GPU stats unavailable";
+  }
+}
+
 async function checkHealth(endpointToCheck = state.endpoint) {
   statusDot.className = "status-dot";
   statusText.textContent = "Connecting";
@@ -910,6 +936,7 @@ function exportActiveChat() {
 function openSettings() {
   endpointInput.value = state.endpoint;
   imageEndpointInput.value = state.imageEndpoint;
+  computeUnitsInput.value = String(state.computeUnits || 0);
   systemPromptInput.value = state.systemPrompt;
   testResult.className = "test-result hidden";
   settingsModal.classList.remove("hidden");
@@ -1022,6 +1049,10 @@ saveSettingsBtn.addEventListener("click", () => {
   const nextImg = imageEndpointInput.value.trim().replace(/\/+$/, "");
   state.imageEndpoint = nextImg;
   localStorage.setItem(STORAGE_IMAGE_ENDPOINT_KEY, nextImg);
+  const nextCu = Math.max(0, Number(computeUnitsInput.value) || 0);
+  state.computeUnits = nextCu;
+  localStorage.setItem(STORAGE_CU_KEY, String(nextCu));
+  refreshColabStats();
   state.systemPrompt = systemPromptInput.value.trim();
   localStorage.setItem(STORAGE_SYSTEM_KEY, state.systemPrompt);
   closeSettings();
@@ -1038,6 +1069,7 @@ async function init() {
   const savedTools = localStorage.getItem(STORAGE_TOOLS_KEY);
   state.enableTools = savedTools === null ? true : savedTools === "1";
   state.systemPrompt = localStorage.getItem(STORAGE_SYSTEM_KEY) || "";
+  state.computeUnits = Number(localStorage.getItem(STORAGE_CU_KEY) || 0);
   updateModeButtons();
 
   loadChats();
@@ -1055,6 +1087,10 @@ async function init() {
     if (!health.online && cfg.defaultEndpoint && state.endpoint !== cfg.defaultEndpoint) {
       state.endpoint = cfg.defaultEndpoint;
       localStorage.setItem(STORAGE_ENDPOINT_KEY, cfg.defaultEndpoint);
+      if (cfg.defaultImageEndpoint) {
+        state.imageEndpoint = cfg.defaultImageEndpoint;
+        localStorage.setItem(STORAGE_IMAGE_ENDPOINT_KEY, cfg.defaultImageEndpoint);
+      }
       await checkHealth(state.endpoint);
     }
   } catch {
@@ -1063,7 +1099,11 @@ async function init() {
     checkHealth();
   }
 
-  setInterval(() => checkHealth(), 30000);
+  refreshColabStats();
+  setInterval(() => {
+    checkHealth();
+    refreshColabStats();
+  }, 30000);
 }
 
 init();

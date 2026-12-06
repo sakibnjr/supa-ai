@@ -14,8 +14,10 @@ export const WORKSPACE_DIR = path.resolve(process.cwd(), "agent_workspace");
 export const IMAGES_DIR = path.join(WORKSPACE_DIR, "images");
 
 let activeImageEndpoint = (
-  process.env.IMAGE_ENDPOINT_URL || "https://dragon-dec-tampa-store.trycloudflare.com"
+  process.env.IMAGE_ENDPOINT_URL || "https://teenage-lane-sharing-permissions.trycloudflare.com"
 ).replace(/\/+$/, "");
+
+let configuredComputeUnits = Number(process.env.COLAB_COMPUTE_UNITS || 0);
 
 export function setImageEndpoint(url: string): void {
   activeImageEndpoint = (url || "").trim().replace(/\/+$/, "");
@@ -23,6 +25,64 @@ export function setImageEndpoint(url: string): void {
 
 export function getImageEndpoint(): string {
   return activeImageEndpoint;
+}
+
+export function setComputeUnits(units: number): void {
+  if (!Number.isNaN(units) && units >= 0) configuredComputeUnits = units;
+}
+
+export function getComputeUnits(): number {
+  return configuredComputeUnits;
+}
+
+function estimateCuBurnPerHour(gpuName: string): number {
+  const g = gpuName.toLowerCase();
+  if (g.includes("h100")) return 18.0;
+  if (g.includes("a100")) return 11.77;
+  if (g.includes("l4")) return 4.82;
+  if (g.includes("t4")) return 1.17;
+  return 0.08;
+}
+
+export async function fetchColabStats(): Promise<Record<string, unknown>> {
+  if (!activeImageEndpoint) {
+    return {
+      online: false,
+      compute_units_balance: configuredComputeUnits,
+      note: "Image/Stats tunnel URL not configured",
+    };
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6000);
+  try {
+    const res = await fetch(`${activeImageEndpoint}/stats`, { signal: controller.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const stats = (await res.json()) as Record<string, unknown>;
+    const gpuName = String(stats.gpu_name || "Unknown GPU");
+    const uptimeMin = Number(stats.uptime_min || 0);
+    const burnRate = estimateCuBurnPerHour(gpuName);
+    const burned = Number(((uptimeMin / 60) * burnRate).toFixed(2));
+    const remaining =
+      configuredComputeUnits > 0
+        ? Number(Math.max(0, configuredComputeUnits - burned).toFixed(2))
+        : 0;
+    return {
+      ...stats,
+      tier: configuredComputeUnits > 0 ? "Paid / Pro" : "Free Tier (0 CU)",
+      compute_units_configured: configuredComputeUnits,
+      estimated_cu_burned_this_session: configuredComputeUnits > 0 ? burned : 0,
+      estimated_cu_remaining: remaining,
+      burn_rate_cu_per_hr: burnRate,
+    };
+  } catch (err) {
+    return {
+      online: false,
+      compute_units_configured: configuredComputeUnits,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function ensureWorkspace(): void {
@@ -498,9 +558,9 @@ async function runGenerateImage(
     throw new Error("Image generation server URL is not configured. Set it in Agent Settings.");
   }
 
-  const w = Math.min(Math.max(Number(width) || 512, 256), 768);
-  const h = Math.min(Math.max(Number(height) || 512, 256), 768);
-  const numSteps = Math.min(Math.max(Number(steps) || 4, 1), 8);
+  const w = Math.min(Math.max(Number(width) || 1024, 512), 1024);
+  const h = Math.min(Math.max(Number(height) || 1024, 512), 1024);
+  const numSteps = Math.min(Math.max(Number(steps) || 6, 4), 12);
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 90000);
@@ -744,15 +804,27 @@ export const AGENT_TOOLS: ToolDefinition[] = [
     type: "function",
     function: {
       name: "generate_image",
-      description: "Generate an image from a text prompt using the Colab SDXL-Turbo image generation model. Always use this tool when the user asks to generate, create, draw, or render an image, and include the returned Markdown image link in your reply.",
+      description: "Generate a high-resolution 1024x1024 photorealistic image from a text prompt using Colab RealVisXL V4.0 Lightning. Always use this tool when the user asks to generate, create, draw, or render an image, and include the returned Markdown image link in your reply.",
       parameters: {
         type: "object",
         properties: {
           prompt: { type: "string", description: "Detailed visual description of the image to generate" },
-          width: { type: "number", description: "Image width in pixels (default 512, max 768)" },
-          height: { type: "number", description: "Image height in pixels (default 512, max 768)" },
+          width: { type: "number", description: "Image width in pixels (default 1024, max 1024)" },
+          height: { type: "number", description: "Image height in pixels (default 1024, max 1024)" },
         },
         required: ["prompt"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_colab_status",
+      description: "Check live Google Colab GPU model, VRAM usage, System RAM usage, session uptime, active image model, and remaining Compute Units estimate. Always call this when the user asks about Colab compute units, GPU, or VRAM.",
+      parameters: {
+        type: "object",
+        properties: {},
+        required: [],
       },
     },
   },
@@ -872,6 +944,11 @@ export async function executeTool(
           typeof args.height === "number" ? args.height : undefined,
           typeof args.steps === "number" ? args.steps : undefined
         );
+        break;
+      }
+      case "get_colab_status": {
+        const stats = await fetchColabStats();
+        output = JSON.stringify(stats, null, 2);
         break;
       }
       default:
