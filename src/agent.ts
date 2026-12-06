@@ -263,6 +263,19 @@ async function streamSingleOllamaTurn(
   };
 }
 
+function detectDirectImageRequest(message: string): { prompt: string; model: "chroma" | "flux2-klein" } | null {
+  const trimmed = message.trim();
+  const isImageIntent =
+    /^(please\s+)?(generate|create|draw|make|render|paint|design)\b[\s\S]{0,60}\b(image|photo|picture|pic|illustration|portrait|wallpaper|art|logo)\b/i.test(trimmed) ||
+    /\b(using|with)\s+(chroma|flux|flux2|klein)\b/i.test(trimmed) ||
+    /\b(chobi|image|photo)\s+(banao|baniye|generate|create|dao)\b/i.test(trimmed);
+  if (!isImageIntent) return null;
+  const model: "chroma" | "flux2-klein" = /\b(chroma|uncensored|anime|stylized|artistic|nsfw)\b/i.test(trimmed)
+    ? "chroma"
+    : "flux2-klein";
+  return { prompt: trimmed, model };
+}
+
 export async function runAgentStream(
   req: AgentStreamRequest,
   endpoint: string,
@@ -274,6 +287,49 @@ export async function runAgentStream(
   let firstTokenAt: number | null = null;
   const enableTools = req.enableTools !== false;
   const enableThinking = Boolean(req.enableThinking);
+
+  // Instant direct image fast-path: skips loading 23GB Qwen3.6-35B just to call generate_image
+  if (enableTools) {
+    const directImg = detectDirectImageRequest(req.message);
+    if (directImg) {
+      const toolId = `img_${Date.now()}`;
+      const toolArgs = { prompt: directImg.prompt, model: directImg.model };
+      emit({ type: "tool_start", id: toolId, name: "generate_image", args: toolArgs });
+      const result = await executeTool("generate_image", toolArgs, (percent, stage) => {
+        emit({ type: "tool_progress", id: toolId, name: "generate_image", percent, stage });
+      });
+      emit({
+        type: "tool_end",
+        id: toolId,
+        name: "generate_image",
+        args: toolArgs,
+        ok: result.ok,
+        output: result.output,
+        durationMs: result.durationMs,
+      });
+      const imgMatch = result.output.match(/!\[[^\]]*\]\(\/api\/images\/[a-zA-Z0-9._-]+\.(?:png|webp)\)/);
+      const reply = result.ok && imgMatch ? imgMatch[0] : result.output;
+      emit({
+        type: "delta",
+        reply,
+        thinking: "",
+        isThinking: false,
+        ttftMs: Date.now() - startedAt,
+        durationMs: Date.now() - startedAt,
+      });
+      emit({
+        type: "done",
+        reply,
+        thinking: "",
+        truncatedThinking: false,
+        ttftMs: Date.now() - startedAt,
+        durationMs: Date.now() - startedAt,
+        tokensPerSec: null,
+        toolCount: 1,
+      });
+      return;
+    }
+  }
 
   const customSystem = req.systemPrompt?.trim();
   const baseSystem = customSystem || DEFAULT_SYSTEM_PROMPT;
