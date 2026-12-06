@@ -14,7 +14,7 @@ export const WORKSPACE_DIR = path.resolve(process.cwd(), "agent_workspace");
 export const IMAGES_DIR = path.join(WORKSPACE_DIR, "images");
 
 let activeImageEndpoint = (
-  process.env.IMAGE_ENDPOINT_URL || "https://teenage-lane-sharing-permissions.trycloudflare.com"
+  process.env.IMAGE_ENDPOINT_URL || "https://vacuum-trained-engaged-thompson.trycloudflare.com"
 ).replace(/\/+$/, "");
 
 let configuredComputeUnits = Number(process.env.COLAB_COMPUTE_UNITS || 0);

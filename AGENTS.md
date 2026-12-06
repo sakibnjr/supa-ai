@@ -42,5 +42,6 @@ npm start          # Run production bundle (node dist/server.mjs)
 ## Deployment & Endpoints
 - **GitHub:** https://github.com/sakibnjr/supa-ai.git (`main`)
 - **Heroku App:** https://supa-ai-sakib-67a60636004e.herokuapp.com/ (`supa-ai-sakib`)
-- **Colab Notebook:** `supa-ai-v2.ipynb` (2 cells: Cell 1 one-time install, Cell 2 runs Ollama + RealVisXL + both `cloudflared` tunnels)
-- **Updating Tunnels After Colab Restart:** Paste the new `OLLAMA_TUNNEL_URL` and `IMAGE_TUNNEL_URL` into the UI's bottom-left **Settings** modal (or set Heroku Config Vars `ENDPOINT_URL` and `IMAGE_ENDPOINT_URL`).
+- **Kaggle Dual-GPU Notebook (Active — 30 hrs/week Free `T4 x2`):** https://www.kaggle.com/code/sakibnjr/notebookcfc90040c9/edit (GPU 0 = Ollama Qwen3-8B, GPU 1 = RealVisXL V4.0 Lightning 100% resident)
+- **Colab Notebook (Backup):** `supa-ai-v2.ipynb`
+- **Updating Tunnels After Restart:** Paste the new `OLLAMA_TUNNEL_URL` and `IMAGE_TUNNEL_URL` into the UI's bottom-left **Settings** modal (or set Heroku Config Vars `ENDPOINT_URL` and `IMAGE_ENDPOINT_URL`).
