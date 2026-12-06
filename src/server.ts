@@ -22,7 +22,7 @@ const HOST = process.env.HOST || (process.env.PORT ? "0.0.0.0" : "127.0.0.1");
 const DEFAULT_ENDPOINT_URL = (
   process.env.ENDPOINT_URL ||
   process.env.GRADIO_URL ||
-  "https://bone-behalf-seats-roberts.trycloudflare.com"
+  "https://wall-law-tactics-mysql.trycloudflare.com"
 ).replace(/\/+$/, "");
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "huihui_ai/qwen3.6-abliterated:35b";
 const CURRENT_FILE = fileURLToPath(import.meta.url);
@@ -203,7 +203,7 @@ export function createServer(): http.Server {
 
     if (method === "GET" && url.pathname.startsWith("/api/images/")) {
       const filename = path.basename(decodeURIComponent(url.pathname.slice("/api/images/".length)));
-      if (!/^[a-zA-Z0-9._-]+\.png$/.test(filename)) {
+      if (!/^[a-zA-Z0-9._-]+\.(png|webp)$/.test(filename)) {
         res.writeHead(400);
         res.end("Invalid image name");
         return;
@@ -215,9 +215,10 @@ export function createServer(): http.Server {
           res.end("Image not found");
           return;
         }
+        const mime = filename.endsWith(".webp") ? "image/webp" : "image/png";
         res.writeHead(200, {
-          "Content-Type": "image/png",
-          "Cache-Control": "public, max-age=86400",
+          "Content-Type": mime,
+          "Cache-Control": "public, max-age=31536000, immutable",
         });
         res.end(content);
       });

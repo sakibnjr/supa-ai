@@ -385,7 +385,7 @@ export async function runAgentStream(
       // Fast path: if generate_image succeeded as the sole tool, return the image immediately
       // without forcing a ~60s 35B LLM reload into VRAM just to echo the markdown link.
       if (toolName === "generate_image" && result.ok && turn.toolCalls.length === 1) {
-        const imgMatch = result.output.match(/!\[[^\]]*\]\(\/api\/images\/[a-zA-Z0-9._-]+\.png\)/);
+        const imgMatch = result.output.match(/!\[[^\]]*\]\(\/api\/images\/[a-zA-Z0-9._-]+\.(?:png|webp)\)/);
         if (imgMatch) {
           lastReply = imgMatch[0];
           emit({

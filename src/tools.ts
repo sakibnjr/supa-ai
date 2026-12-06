@@ -14,7 +14,7 @@ export const WORKSPACE_DIR = path.resolve(process.cwd(), "agent_workspace");
 export const IMAGES_DIR = path.join(WORKSPACE_DIR, "images");
 
 let activeImageEndpoint = (
-  process.env.IMAGE_ENDPOINT_URL || "https://edgar-fairfield-mailing-angle.trycloudflare.com"
+  process.env.IMAGE_ENDPOINT_URL || "https://psychological-threshold-planners-licensed.trycloudflare.com"
 ).replace(/\/+$/, "");
 
 let configuredComputeUnits = Number(process.env.COLAB_COMPUTE_UNITS || 0);
@@ -563,9 +563,9 @@ async function runGenerateImage(
   const selectedModel = (model || "flux2-klein").toLowerCase().includes("chroma")
     ? "chroma"
     : "flux2-klein";
-  const w = Math.min(Math.max(Number(width) || 1024, 512), 1024);
-  const h = Math.min(Math.max(Number(height) || 1024, 512), 1024);
-  const defaultSteps = selectedModel === "chroma" ? 10 : 4;
+  const w = Math.min(Math.max(Number(width) || 768, 512), 1024);
+  const h = Math.min(Math.max(Number(height) || 768, 512), 1024);
+  const defaultSteps = selectedModel === "chroma" ? 8 : 4;
   const numSteps = Math.min(Math.max(Number(steps) || defaultSteps, 4), 20);
 
   onProgress?.(5, "Starting image generation...");
@@ -595,6 +595,7 @@ async function runGenerateImage(
     const contentType = res.headers.get("content-type") || "";
     let data: {
       image_base64?: string;
+      format?: string;
       duration_ms?: number;
       model?: string;
       error?: string;
@@ -647,10 +648,11 @@ async function runGenerateImage(
     if (data.error) throw new Error(data.error);
     if (!data.image_base64) throw new Error("Image server did not return image_base64");
 
-    onProgress?.(100, "Finalizing PNG...");
+    onProgress?.(100, "Ready");
 
     fs.mkdirSync(IMAGES_DIR, { recursive: true });
-    const filename = `img_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}.png`;
+    const ext = data.format === "webp" ? "webp" : "png";
+    const filename = `img_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}.${ext}`;
     const fullPath = path.join(IMAGES_DIR, filename);
     fs.writeFileSync(fullPath, Buffer.from(data.image_base64, "base64"));
 
@@ -874,8 +876,8 @@ export const AGENT_TOOLS: ToolDefinition[] = [
         properties: {
           prompt: { type: "string", description: "Detailed visual description of the image to generate" },
           model: { type: "string", description: "Image model to use: 'flux2-klein' (default, natural/photorealistic) or 'chroma' (uncensored/artistic)" },
-          width: { type: "number", description: "Image width in pixels (default 1024, max 1024)" },
-          height: { type: "number", description: "Image height in pixels (default 1024, max 1024)" },
+          width: { type: "number", description: "Image width in pixels (default 768, max 1024)" },
+          height: { type: "number", description: "Image height in pixels (default 768, max 1024)" },
         },
         required: ["prompt"],
       },

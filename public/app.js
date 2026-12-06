@@ -235,9 +235,9 @@ function renderMarkdown(text) {
 
   src = escapeHtml(src);
   src = src.replace(
-    /!\[([^\]]*)\]\((\/api\/images\/[a-zA-Z0-9._-]+\.png)\)/g,
+    /!\[([^\]]*)\]\((\/api\/images\/[a-zA-Z0-9._-]+\.(?:png|webp))\)/g,
     (_, alt, url) =>
-      `<div class="gen-image-card"><a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${alt}" loading="lazy" /></a><div class="gen-image-bar"><span>Generated Image</span><a class="gen-image-dl" href="${url}" download>Download PNG</a></div></div>`
+      `<div class="gen-image-card"><a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${alt}" loading="eager" decoding="async" /></a><div class="gen-image-bar"><span>Generated Image</span><a class="gen-image-dl" href="${url}" download>Download</a></div></div>`
   );
   src = src.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
   src = src.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
@@ -552,11 +552,11 @@ function buildMessageElement(msg) {
   if (Array.isArray(msg.tools)) {
     for (const tool of msg.tools) {
       if (tool.name === "generate_image" && tool.ok && typeof tool.output === "string") {
-        const m = tool.output.match(/(\/api\/images\/[a-zA-Z0-9._-]+\.png)/);
+        const m = tool.output.match(/(\/api\/images\/[a-zA-Z0-9._-]+\.(?:png|webp))/);
         if (m && !(msg.content || "").includes(m[1])) {
           const card = document.createElement("div");
           card.className = "gen-image-card";
-          card.innerHTML = `<a href="${m[1]}" target="_blank" rel="noopener"><img src="${m[1]}" alt="Generated image" loading="lazy" /></a><div class="gen-image-bar"><span>Generated Image</span><a class="gen-image-dl" href="${m[1]}" download>Download PNG</a></div>`;
+          card.innerHTML = `<a href="${m[1]}" target="_blank" rel="noopener"><img src="${m[1]}" alt="Generated image" loading="eager" decoding="async" /></a><div class="gen-image-bar"><span>Generated Image</span><a class="gen-image-dl" href="${m[1]}" download>Download</a></div>`;
           body.appendChild(card);
         }
       }
