@@ -1,3 +1,13 @@
+---
+title: Supa AI
+emoji: ⚡
+colorFrom: gray
+colorTo: gray
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # Supa AI — Autonomous TypeScript AI Agent
 
 A minimal, zero-dependency **TypeScript** AI Agent (`http://localhost:3003`) powered by `huihui_ai/qwen3-abliterated:8b` running on Google Colab (Ollama CUDA `llama.cpp` + Cloudflare HTTP/2 Tunnel).

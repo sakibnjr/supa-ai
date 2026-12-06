@@ -9,7 +9,7 @@ import { listTasks, toggleTask, deleteTask } from "./tasks.ts";
 import type { AgentStreamEvent, AgentStreamRequest, HealthResult } from "./types.ts";
 
 const PORT = Number(process.env.PORT) || 3003;
-const HOST = process.env.HOST || "127.0.0.1";
+const HOST = process.env.HOST || (process.env.PORT ? "0.0.0.0" : "127.0.0.1");
 const DEFAULT_ENDPOINT_URL = (
   process.env.ENDPOINT_URL ||
   process.env.GRADIO_URL ||
