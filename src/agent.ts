@@ -263,7 +263,9 @@ async function streamSingleOllamaTurn(
   };
 }
 
-function detectDirectImageRequest(message: string): { prompt: string; model: "chroma" | "flux2-klein" } | null {
+function detectDirectImageRequest(
+  message: string
+): { prompt: string; model: "chroma" | "flux2-klein"; width: number; height: number } | null {
   const trimmed = message.trim();
   const isImageIntent =
     /^(please\s+)?(generate|create|draw|make|render|paint|design)\b[\s\S]{0,60}\b(image|photo|picture|pic|illustration|portrait|wallpaper|art|logo)\b/i.test(trimmed) ||
@@ -273,7 +275,9 @@ function detectDirectImageRequest(message: string): { prompt: string; model: "ch
   const model: "chroma" | "flux2-klein" = /\b(chroma|uncensored|anime|stylized|artistic|nsfw)\b/i.test(trimmed)
     ? "chroma"
     : "flux2-klein";
-  return { prompt: trimmed, model };
+  const wantHd = /\b(hd|high[\s-]?res|high[\s-]?resolution|4k|1024|ultra[\s-]?hd)\b/i.test(trimmed);
+  const size = wantHd ? 1024 : 768;
+  return { prompt: trimmed, model, width: size, height: size };
 }
 
 export async function runAgentStream(
@@ -293,7 +297,12 @@ export async function runAgentStream(
     const directImg = detectDirectImageRequest(req.message);
     if (directImg) {
       const toolId = `img_${Date.now()}`;
-      const toolArgs = { prompt: directImg.prompt, model: directImg.model };
+      const toolArgs = {
+        prompt: directImg.prompt,
+        model: directImg.model,
+        width: directImg.width,
+        height: directImg.height,
+      };
       emit({ type: "tool_start", id: toolId, name: "generate_image", args: toolArgs });
       const result = await executeTool("generate_image", toolArgs, (percent, stage) => {
         emit({ type: "tool_progress", id: toolId, name: "generate_image", percent, stage });

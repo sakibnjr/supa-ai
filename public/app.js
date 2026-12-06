@@ -237,7 +237,7 @@ function renderMarkdown(text) {
   src = src.replace(
     /!\[([^\]]*)\]\((\/api\/images\/[a-zA-Z0-9._-]+\.(?:png|webp))\)/g,
     (_, alt, url) =>
-      `<div class="gen-image-card"><a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${alt}" loading="eager" decoding="async" /></a><div class="gen-image-bar"><span>Generated Image</span><a class="gen-image-dl" href="${url}" download>Download</a></div></div>`
+      `<div class="gen-image-card"><a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${alt}" loading="eager" decoding="async" /></a><div class="gen-image-bar"><span>Generated Image</span><span class="gen-image-actions"><a class="gen-image-dl" href="${url}" download>WebP</a><button type="button" class="gen-image-dl" data-hd-url="${url}">HD PNG (2×)</button></span></div></div>`
   );
   src = src.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
   src = src.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
@@ -545,6 +545,9 @@ function buildMessageElement(msg) {
         setTimeout(() => { btn.textContent = "Copy"; }, 1200);
       });
     });
+    mdWrap.querySelectorAll("[data-hd-url]").forEach((btn) => {
+      btn.addEventListener("click", () => downloadHdPng(btn.getAttribute("data-hd-url"), btn));
+    });
     body.appendChild(mdWrap);
   }
 
@@ -556,7 +559,10 @@ function buildMessageElement(msg) {
         if (m && !(msg.content || "").includes(m[1])) {
           const card = document.createElement("div");
           card.className = "gen-image-card";
-          card.innerHTML = `<a href="${m[1]}" target="_blank" rel="noopener"><img src="${m[1]}" alt="Generated image" loading="eager" decoding="async" /></a><div class="gen-image-bar"><span>Generated Image</span><a class="gen-image-dl" href="${m[1]}" download>Download</a></div>`;
+          card.innerHTML = `<a href="${m[1]}" target="_blank" rel="noopener"><img src="${m[1]}" alt="Generated image" loading="eager" decoding="async" /></a><div class="gen-image-bar"><span>Generated Image</span><span class="gen-image-actions"><a class="gen-image-dl" href="${m[1]}" download>WebP</a><button type="button" class="gen-image-dl" data-hd-url="${m[1]}">HD PNG (2×)</button></span></div>`;
+          card.querySelector("[data-hd-url]")?.addEventListener("click", (e) => {
+            downloadHdPng(m[1], e.currentTarget);
+          });
           body.appendChild(card);
         }
       }
@@ -604,6 +610,45 @@ function buildMessageElement(msg) {
 
   row.appendChild(body);
   return row;
+}
+
+async function downloadHdPng(url, btn) {
+  if (!url) return;
+  const origLabel = btn.textContent;
+  btn.textContent = "Exporting...";
+  btn.disabled = true;
+  try {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = reject;
+      img.src = url;
+    });
+    const scale = 2;
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth * scale;
+    canvas.height = img.naturalHeight * scale;
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    const dlUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = dlUrl;
+    const baseName = url.split("/").pop().replace(/\.(webp|png)$/i, "");
+    a.download = `${baseName}_${canvas.width}x${canvas.height}_hd.png`;
+    a.click();
+    URL.revokeObjectURL(dlUrl);
+    btn.textContent = "Saved HD";
+    setTimeout(() => { btn.textContent = origLabel; }, 1400);
+  } catch {
+    btn.textContent = origLabel;
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 function scrollToBottom() {
