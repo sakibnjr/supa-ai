@@ -12,18 +12,33 @@ Browser UI (public/) ──SSE──▶ TypeScript Agent Server (src/ -> dist/se
 
 ## Project Structure
 - `src/types.ts` — Strict TypeScript interfaces for messages, tools, memory, plans, health, and SSE events
-- `src/agent.ts` — Multi-step ReAct streaming agent loop (up to 15 chained tool calls, duplicate-call guard, `<think>` parser)
-- `src/tools.ts` — 23 built-in agent tools + live Colab/Kaggle GPU/CU telemetry
+- `src/agent.ts` — Multi-step ReAct streaming agent loop for the web UI (up to 15 chained tool calls, duplicate-call guard, `<think>` parser)
+- `src/coding-agent.ts` — **NEW** Coding agent loop with parallel tool execution, permission checks, and context compaction
+- `src/tools.ts` — 23 built-in web agent tools + live Colab/Kaggle GPU/CU telemetry
+- `src/coding-tools.ts` — **NEW** 14 coding tools: `shell`, `read_project_file`, `write_project_file`, `apply_patch`, `revert_file`, `list_project_files`, `glob`, `grep`, `git_status`, `git_diff`, `git_log`, `git_commit`, `git_branch`, `run_tests` (37 tools total)
+- `src/patch.ts` — **NEW** SEARCH/REPLACE patch engine with unified diff + `.supa-backup` revert
+- `src/permissions.ts` — **NEW** Permission modes: `read-only` / `auto` / `full` with risk classification (safe/caution/dangerous)
+- `src/config.ts` — **NEW** Config system at `~/.config/supa-ai/config.json` (endpoint, model, mode, working dir)
+- `src/session.ts` — **NEW** Session persistence at `~/.config/supa-ai/sessions/` (create/resume/list/compact/delete)
+- `src/cli.ts` — **NEW** Full TUI CLI (`npm run cli`) with slash commands: `/help`, `/model`, `/endpoint`, `/mode`, `/tools`, `/think`, `/new`, `/sessions`, `/resume`, `/forget`, `/config`, `/cwd`, `/status`, `/clear`, `/exit`
 - `src/memory.ts` — Persistent long-term memory store (`data/memory.json`)
 - `src/tasks.ts` — Persistent to-do task store (`data/tasks.json`)
 - `src/plans.ts` — Persistent multi-step plan store (`data/plans.json`)
 - `src/server.ts` — Zero-dependency HTTP/SSE server (port `3003` local, `PORT` env on Heroku/Docker)
 - `public/` — Responsive dark monochrome UI (centered greeting, pill composer, quick task dock, live tool trace, inline image cards, file attachments, inspector modal)
 - `scripts/build.mjs` — `esbuild` bundler (~45ms) outputting `dist/server.mjs` + minified `dist/public/`
-- `tests/agent.test.ts` — Automated test suite (20 tests via `node:test`)
+- `tests/agent.test.ts` — Automated test suite (31 tests via `node:test`)
 - `Procfile` / `Dockerfile` — Ready for Heroku (`web: npm start`) and Docker deployments
 
-## Built-In Agent Tools (23)
+## CLI Usage (Codex/Claude Code style)
+```bash
+npm run cli                      # Interactive TUI coding agent
+node src/cli.ts -p "fix the bug" # One-shot prompt
+node src/cli.ts --resume <id>    # Resume a saved session
+```
+
+## Built-In Agent Tools (37 total)
+- **Coding (NEW):** `shell` (bash in project dir), `read_project_file`, `write_project_file`, `apply_patch` (SEARCH/REPLACE), `revert_file` (undo), `list_project_files`, `glob`, `grep`, `git_status`, `git_diff`, `git_log`, `git_commit`, `git_branch`, `run_tests` (auto-detect npm/go/cargo/pytest)
 - **Web & HTTP:** `web_search`, `fetch_url` (with HTTP headers & form extraction, SSRF-protected), `http_request` (full GET/POST/PUT/PATCH/DELETE/HEAD client, SSRF-protected)
 - **Image Generation:** `generate_image` (dual-model `FLUX.2-klein-4B` + `Chroma1-Flash` with live `%` progress, WebP preview + 2× HD PNG download)
 - **GPU Telemetry:** `get_colab_status` (live GPU, VRAM, RAM, uptime, and Compute Units estimate)
@@ -35,9 +50,11 @@ Browser UI (public/) ──SSE──▶ TypeScript Agent Server (src/ -> dist/se
 ## Commands
 ```bash
 npm run dev        # Watch mode directly from src/server.ts (http://localhost:3003)
+npm run cli        # Interactive coding agent CLI (local Ollama at localhost:11434)
 npm run typecheck  # Strict tsc --noEmit
 npm run build      # Typecheck + esbuild bundle into dist/
-npm test           # Run 14 automated tests
+npm run build:cli  # Bundle the CLI into dist/cli.mjs
+npm test           # Run 31 automated tests
 npm start          # Run production bundle (node dist/server.mjs)
 ```
 

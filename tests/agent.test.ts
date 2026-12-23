@@ -355,3 +355,185 @@ test("HTTP server exposes config, tools, memory, tasks, and workspace APIs", asy
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+// ---------- New coding agent feature tests ----------
+
+import { applyPatchToContent, parsePatchBlocks, revertFile } from "../src/patch.ts";
+import { classifyRisk, canAutoApprove } from "../src/permissions.ts";
+import { loadConfig, saveConfig } from "../src/config.ts";
+import { CODING_TOOLS, executeCodingTool, globFiles, grepProject, readProjectFile, writeProjectFile, listProjectFiles } from "../src/coding-tools.ts";
+import { createSession, listSessions, loadSession, addMessage, compactSessionMessages, deleteSession } from "../src/session.ts";
+import { ALL_TOOLS } from "../src/coding-agent.ts";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+
+test("registers all coding tools (shell, fs, git, glob, grep, patch, tests)", () => {
+  const names = CODING_TOOLS.map((t) => t.function.name);
+  for (const expected of [
+    "shell", "read_project_file", "write_project_file", "apply_patch",
+    "revert_file", "list_project_files", "glob", "grep",
+    "git_status", "git_diff", "git_log", "git_commit", "git_branch", "run_tests",
+  ]) {
+    assert.ok(names.includes(expected), `missing coding tool: ${expected}`);
+  }
+  assert.ok(ALL_TOOLS.length > AGENT_TOOLS.length, "ALL_TOOLS should combine coding + web tools");
+});
+
+test("parsePatchBlocks parses SEARCH/REPLACE format", () => {
+  const patch = `<<<<<<< SEARCH
+const a = 1;
+=======\nconst a = 2;
+>>>>>>> REPLACE`;
+  const blocks = parsePatchBlocks(patch);
+  assert.equal(blocks.length, 1);
+  assert.equal(blocks[0].search, "const a = 1;");
+  assert.equal(blocks[0].replace, "const a = 2;");
+});
+
+test("applyPatchToContent applies patch and rejects non-unique search", () => {
+  const original = "line1\nconst x = 1;\nline3\nconst x = 1;\nline5";
+  const patch = `<<<<<<< SEARCH\nconst x = 1;\n=======\nconst x = 99;\n>>>>>>> REPLACE`;
+  const result = applyPatchToContent(original, patch);
+  assert.equal(result.ok, false);
+  assert.match(result.error || "", /matches 2 times/);
+
+  const unique = "line1\nconst x = 1;\nline3\nline5";
+  const result2 = applyPatchToContent(unique, patch);
+  assert.equal(result2.ok, true);
+  assert.ok(result2.newContent!.includes("const x = 99;"));
+  assert.ok(result2.diff!.includes("- const x = 1;"));
+  assert.ok(result2.diff!.includes("+ const x = 99;"));
+});
+
+test("classifyRisk marks shell/delete as dangerous, reads as safe", () => {
+  assert.equal(classifyRisk("shell", { command: "rm -rf /" }).risk, "dangerous");
+  assert.equal(classifyRisk("delete_file", { path: "x" }).risk, "dangerous");
+  assert.equal(classifyRisk("read_project_file", { path: "x" }).risk, "safe");
+  assert.equal(classifyRisk("git_status", {}).risk, "safe");
+  assert.equal(classifyRisk("apply_patch", {}).risk, "caution");
+});
+
+test("canAutoApprove respects permission modes", () => {
+  const shellArgs = { command: "ls" };
+  assert.equal(canAutoApprove("shell", shellArgs, "full"), true);
+  assert.equal(canAutoApprove("shell", shellArgs, "auto"), false);
+  assert.equal(canAutoApprove("shell", shellArgs, "read-only"), false);
+  assert.equal(canAutoApprove("read_project_file", { path: "x" }, "read-only"), true);
+  assert.equal(canAutoApprove("read_project_file", { path: "x" }, "full"), true);
+});
+
+test("config loads defaults and saves overrides", () => {
+  const cfg = loadConfig();
+  assert.ok(cfg.endpoint.length > 0);
+  assert.ok(["read-only", "auto", "full"].includes(cfg.permissionMode));
+  const saved = saveConfig({ permissionMode: "full" });
+  assert.equal(saved.permissionMode, "full");
+  saveConfig({ permissionMode: "auto" }); // restore
+});
+
+test("coding file tools read/write/list in project dir with path safety", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "supa-test-"));
+  const prevWd = loadConfig().workingDirectory;
+  saveConfig({ workingDirectory: tmpDir });
+  try {
+    writeProjectFile("src/test.ts", "export const x = 1;\n");
+    const content = readProjectFile("src/test.ts");
+    assert.ok(content.includes("export const x = 1;"));
+    const list = listProjectFiles("");
+    assert.ok(list.includes("src/"));
+    assert.ok(list.includes("test.ts"));
+    // Path traversal blocked
+    assert.throws(() => readProjectFile("../../../etc/passwd"), /Access denied/);
+  } finally {
+    saveConfig({ workingDirectory: prevWd });
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("glob and grep search the project directory", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "supa-glob-"));
+  const prevWd = loadConfig().workingDirectory;
+  saveConfig({ workingDirectory: tmpDir });
+  try {
+    fs.mkdirSync(path.join(tmpDir, "src"), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, "src", "a.ts"), "const hello = 'world';\n");
+    fs.writeFileSync(path.join(tmpDir, "src", "b.js"), "const hello = 'js';\n");
+    const tsFiles = globFiles("**/*.ts");
+    assert.ok(tsFiles.includes("src/a.ts"));
+    assert.ok(!tsFiles.includes("b.js"));
+    const grepResult = grepProject("hello", "", "*.ts");
+    assert.ok(grepResult.includes("src/a.ts:1"));
+  } finally {
+    saveConfig({ workingDirectory: prevWd });
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("shell tool executes commands and captures output", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "supa-shell-"));
+  const prevWd = loadConfig().workingDirectory;
+  saveConfig({ workingDirectory: tmpDir });
+  try {
+    const r = await executeCodingTool("shell", { command: "echo hello-supa" });
+    assert.equal(r.ok, true);
+    assert.ok(r.output.includes("hello-supa"));
+  } finally {
+    saveConfig({ workingDirectory: prevWd });
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("apply_patch tool edits a real file and revert_file undoes it", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "supa-patch-"));
+  const prevWd = loadConfig().workingDirectory;
+  saveConfig({ workingDirectory: tmpDir });
+  try {
+    fs.writeFileSync(path.join(tmpDir, "app.ts"), "const val = 1;\nconsole.log(val);\n");
+    const patch = `<<<<<<< SEARCH\nconst val = 1;\n=======\nconst val = 42;\n>>>>>>> REPLACE`;
+    const r = await executeCodingTool("apply_patch", { path: "app.ts", patch });
+    assert.equal(r.ok, true);
+    assert.ok(r.output.includes("Applied 1/1"));
+    const after = fs.readFileSync(path.join(tmpDir, "app.ts"), "utf8");
+    assert.ok(after.includes("const val = 42;"));
+    // Revert
+    const rv = await executeCodingTool("revert_file", { path: "app.ts" });
+    assert.equal(rv.ok, true);
+    const reverted = fs.readFileSync(path.join(tmpDir, "app.ts"), "utf8");
+    assert.ok(reverted.includes("const val = 1;"));
+  } finally {
+    saveConfig({ workingDirectory: prevWd });
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("session create, save, load, list, compact, delete lifecycle", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "supa-sess-"));
+  const prevWd = loadConfig().workingDirectory;
+  saveConfig({ workingDirectory: tmpDir });
+  try {
+    const s = createSession(tmpDir, "test session");
+    assert.ok(s.id.length > 0);
+    addMessage(s, { role: "user", content: "hello", timestamp: new Date().toISOString() });
+    addMessage(s, { role: "assistant", content: "hi there", timestamp: new Date().toISOString(), toolCalls: 2 });
+    const loaded = loadSession(s.id);
+    assert.ok(loaded);
+    assert.equal(loaded!.messages.length, 2);
+    assert.equal(loaded!.totalToolCalls, 2);
+    const all = listSessions();
+    assert.ok(all.some((x) => x.id === s.id));
+    // Compaction
+    for (let i = 0; i < 20; i++) {
+      addMessage(s, { role: i % 2 === 0 ? "user" : "assistant", content: `msg ${i}`, timestamp: new Date().toISOString() });
+    }
+    const { compacted, summary } = compactSessionMessages(s.messages, 6);
+    assert.ok(compacted.length < s.messages.length);
+    assert.ok(summary.length > 0);
+    assert.equal(compacted[0].role, "system");
+    assert.ok(deleteSession(s.id));
+    assert.equal(loadSession(s.id), null);
+  } finally {
+    saveConfig({ workingDirectory: prevWd });
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
