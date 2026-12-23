@@ -26,8 +26,12 @@ const publicSrc = path.join(ROOT, "dist", "public");
 const publicDst = path.join(OUT_DIR, "public");
 if (fs.existsSync(publicSrc)) {
   fs.rmSync(publicDst, { recursive: true, force: true });
-  fs.cpSync(publicSrc, publicDst, { recursive: true });
-  console.log("==> Copied dist/public -> dist/windows/public");
+  fs.mkdirSync(publicDst, { recursive: true });
+  for (const f of fs.readdirSync(publicSrc)) {
+    if (f.endsWith(".map")) continue; // don't ship sourcemaps
+    fs.copyFileSync(path.join(publicSrc, f), path.join(publicDst, f));
+  }
+  console.log("==> Copied dist/public -> dist/windows/public (no .map)");
 }
 
 function buildSEA(entryFile, outExe) {
@@ -88,5 +92,13 @@ for (const f of fs.readdirSync(OUT_DIR)) {
     console.log(`    ${f} (${sizeMB} MB)`);
   }
 }
+
+// Clean SEA temp artifacts (blobs, configs, entry bundles) — not needed after injection
+for (const f of fs.readdirSync(OUT_DIR)) {
+  if (f.endsWith(".blob") || f.endsWith(".json") || f.endsWith("-entry.cjs") || f.endsWith("-bundle.cjs") || f === "web-launcher.cjs") {
+    fs.rmSync(path.join(OUT_DIR, f), { force: true });
+  }
+}
+console.log("    (temp SEA artifacts cleaned)");
 console.log("\nUsage:  supa-ai.exe          (coding CLI)");
 console.log("        supa-ai-web.exe      (web UI on http://localhost:3003)");

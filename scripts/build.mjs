@@ -9,7 +9,7 @@ const DIST_PUBLIC = path.join(DIST, "public");
 async function build() {
   const startedAt = Date.now();
 
-  // Only clean what we rebuild — preserve dist/windows/ (SEA exes) and other artifacts
+  // Only clean what we rebuild — preserve dist/windows/, dist/app/, dist/rpm/ and other artifacts
   fs.rmSync(DIST_PUBLIC, { recursive: true, force: true });
   fs.mkdirSync(DIST_PUBLIC, { recursive: true });
   for (const f of ["server.mjs", "server.cjs", "server.mjs.map", "cli.mjs", "cli.cjs"]) {
@@ -24,7 +24,7 @@ async function build() {
     format: "esm",
     target: "node22",
     minify: true,
-    sourcemap: true,
+    sourcemap: false,
     packages: "external",
   });
 
@@ -50,7 +50,7 @@ async function build() {
     platform: "browser",
     target: "es2022",
     minify: true,
-    sourcemap: true,
+    sourcemap: false,
   });
 
   fs.copyFileSync(

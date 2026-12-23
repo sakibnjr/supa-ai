@@ -118,22 +118,23 @@ tests/
 scripts/
   build.mjs         # esbuild bundler
 packaging/          # Cross-platform packaging
-  linux/            # Linux standalone binary (Node SEA)
+  linux/            # Linux standalone TUI binary (Node SEA)
     build-bin.mjs     # → dist/linux/supa-ai (single ELF, no Node needed)
-    build.sh          # build binary (+ optional --rpm)
-  rpm/              # Fedora/RHEL RPM
+    build.sh          # build binary
+  rpm/              # Fedora/RHEL RPM (direct .rpm via scripts/build-rpm.mjs)
     SPECS/supa-ai.spec
     build-rpm.sh
-    mock.cfg
+  electron/         # Native desktop app (Windows + Linux, same UI)
+    main.cjs          # Electron main process
+    preload.cjs       # folder-picker IPC
+    build-app.mjs     # → dist/app/SupaAI-win32-x64 (Windows)
+    build-app-linux.mjs # → dist/app/supa-ai-linux-x64 (Linux)
+    icon.png
   windows/          # Windows single-exe + installer
     build-exe.mjs       # Node SEA builder → supa-ai.exe
-    build-windows.ps1   # Full Windows build script
+    build-windows.ps1  # Full Windows build script
+    install.ps1         # Installer (PATH, Start Menu, Desktop shortcut)
     supa-ai.iss         # Inno Setup installer
-    supa-ai.bat         # Portable CLI launcher
-    supa-ai-web.bat     # Portable web UI launcher
-  install-local.sh       # Quick Linux install to /opt/supa-ai
-  supa-ai.service        # systemd unit (web UI)
-  supa-ai.desktop        # Desktop entry
 dist/
   server.mjs        # Production web server bundle
   cli.mjs           # Production CLI bundle
@@ -243,10 +244,6 @@ node packaging/windows/build-exe.mjs
 #   dist\windows\supa-ai.exe          — TUI coding CLI (95 MB, self-contained)
 #   dist\windows\supa-ai-web.exe      — Web UI on http://localhost:3003
 ```
-
-**Batch launchers** (if you prefer .bat over .exe):
-- `packaging/windows/supa-ai.bat` — opens CLI in Windows Terminal
-- `packaging/windows/supa-ai-web.bat` — starts web server + opens browser
 
 **Windows config & sessions** live at `%USERPROFILE%\.config\supa-ai\` (same path structure as Linux).
 

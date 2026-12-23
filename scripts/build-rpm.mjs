@@ -5,9 +5,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import os from "node:os";
 import crypto from "node:crypto";
-import zlib from "node:zlib";
 import { execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -49,36 +47,6 @@ function encodeValue(type, value) {
   if (type === TYPE.STRING_ARRAY) return Buffer.concat(value.map((s) => Buffer.concat([Buffer.from(s, "utf8"), Buffer.from([0])])));
   if (type === TYPE.BIN) return Buffer.from(value);
   throw new Error("bad type " + type);
-}
-
-function buildHeader(entries, { immutable = false } = {}) {
-  // entries: [{tag, type, value}] — will be sorted by tag; immutable adds region trailer
-  const sorted = [...entries].sort((a, b) => a.tag - b.tag);
-  let data = Buffer.alloc(0);
-  const index = [];
-  for (const e of sorted) {
-    const enc = encodeValue(e.type, e.value);
-    index.push({ tag: e.tag, type: e.type, offset: data.length, count: e.type === TYPE.INT32 ? 1 : e.type === TYPE.BIN ? enc.length : e.value.length ?? 1, data: enc });
-    data = Buffer.concat([data, enc]);
-  }
-  let allIndex = index.map((e) => packEntry(e.tag, e.type, e.offset, e.count));
-  let allData = data;
-  if (immutable) {
-    // Region covers all real entries: size = 16*N + data.length
-    const regionSize = 16 * sorted.length + data.length;
-    const trailer = packEntry(T.HEADERIMMUTABLE, TYPE.BIN, -regionSize, 16);
-    // insert trailer entry in tag order (63 sorts naturally)
-    allIndex = [...index.map((e) => packEntry(e.tag, e.type, e.offset, e.count)), trailer]
-      .sort((a, b) => a.readInt32BE(0) - b.readInt32BE(0));
-    allData = Buffer.concat([data, trailer]); // trailer data = the 16-byte entry itself
-  }
-  const nindex = allIndex.length;
-  const header = Buffer.alloc(16);
-  header[0] = 0x8e; header[1] = 0xad; header[2] = 0xe8; header[3] = 0x01;
-  header.writeInt32BE(0, 4); // reserved
-  header.writeInt32BE(nindex, 8);
-  header.writeInt32BE(allData.length, 12);
-  return Buffer.concat([header, ...allIndex, allData]);
 }
 
 // ---------- cpio newc ----------
@@ -263,13 +231,8 @@ function build() {
 
   const cpio = cpioNewc(files);
   // xz compresses ~2x better than gzip — RPM supports payloadcompressor=xz natively
-  let payload, compressor, pflags;
-  try {
-    execSync(`xz -6 -T0 -c -`, { input: cpio, stdio: ["pipe", "pipe", "inherit"] });
-  } catch { /* fallthrough */ }
-  const xzBin = "xz";
-  payload = execSync(`${xzBin} -9 -T0 -c`, { input: cpio, maxBuffer: 1024 * 1024 * 1024 });
-  compressor = "xz"; pflags = "6";
+  const payload = execSync("xz -6 -T0 -c", { input: cpio, maxBuffer: 1024 * 1024 * 1024 });
+  const compressor = "xz"; const pflags = "6";
   console.log(`==> Payload: cpio ${(cpio.length / 1048576).toFixed(0)}MB -> xz ${(payload.length / 1048576).toFixed(1)}MB`);
 
   // file metadata arrays

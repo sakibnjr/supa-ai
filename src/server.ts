@@ -2,9 +2,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { runAgentStream } from "./agent.ts";
 import { runCodingAgentStream } from "./coding-agent.ts";
-import { classifyRisk } from "./permissions.ts";
 import {
   AGENT_TOOLS,
   IMAGES_DIR,

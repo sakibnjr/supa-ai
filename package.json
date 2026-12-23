@@ -38,11 +38,9 @@
     "colab",
     "tool-calling"
   ],
-  "license": "MIT",
   "devDependencies": {
     "@types/node": "^26.6.11",
     "electron": "^45.8.2",
-    "electron-packager": "^17.1.2",
     "esbuild": "^0.28.2",
     "rcedit": "^5.0.2",
     "typescript": "^7.0.2"
