@@ -22,12 +22,19 @@ echo "==> Building dist bundles..."
 cd "$PROJECT_ROOT"
 npm run build
 npm run build:cli
+npm run build:cli:cjs
+
+# Build standalone Linux binary if on Linux
+if [ "$(uname -s)" = "Linux" ]; then
+  echo "==> Building standalone Linux binary (Node SEA)..."
+  node packaging/linux/build-bin.mjs || echo "WARNING: SEA build failed — RPM will use node-based fallback"
+fi
 
 echo "==> Creating source tarball: $TARBALL"
 TMPDIR_TARBALL="$(mktemp -d)"
 mkdir -p "${TMPDIR_TARBALL}/${NAME}-${VERSION}"
 cp -r dist src public scripts tests package.json tsconfig.json README.md LICENSE "${TMPDIR_TARBALL}/${NAME}-${VERSION}/" 2>/dev/null || true
-cp -r dist src public package.json tsconfig.json README.md "${TMPDIR_TARBALL}/${NAME}-${VERSION}/"
+cp -r dist src public packaging package.json tsconfig.json README.md "${TMPDIR_TARBALL}/${NAME}-${VERSION}/"
 tar -czf "${SOURCES_DIR}/${TARBALL}" -C "$TMPDIR_TARBALL" "${NAME}-${VERSION}"
 rm -rf "$TMPDIR_TARBALL"
 
