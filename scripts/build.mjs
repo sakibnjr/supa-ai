@@ -24,6 +24,18 @@ async function build() {
     packages: "external",
   });
 
+  // CJS build for Windows SEA single-executable
+  await esbuild.build({
+    entryPoints: [path.join(ROOT, "src", "server.ts")],
+    outfile: path.join(DIST, "server.cjs"),
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    target: "node22",
+    minify: true,
+    packages: "external",
+  });
+
   await esbuild.build({
     entryPoints: [
       path.join(ROOT, "public", "app.js"),

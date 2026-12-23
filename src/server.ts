@@ -25,7 +25,11 @@ const DEFAULT_ENDPOINT_URL = (
   "https://wall-law-tactics-mysql.trycloudflare.com"
 ).replace(/\/+$/, "");
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "huihui_ai/qwen3.6-abliterated:35b";
-const CURRENT_FILE = fileURLToPath(import.meta.url);
+// ESM/CJS compatible: import.meta.url works in ESM; __filename in CJS (SEA exe)
+const CURRENT_FILE: string =
+  typeof import.meta !== "undefined" && import.meta.url
+    ? fileURLToPath(import.meta.url)
+    : (globalThis as { __filename?: string }).__filename || process.argv[1] || "";
 const DIST_PUBLIC_DIR = path.resolve(path.dirname(CURRENT_FILE), "public");
 const PUBLIC_DIR = fs.existsSync(path.join(DIST_PUBLIC_DIR, "index.html"))
   ? DIST_PUBLIC_DIR

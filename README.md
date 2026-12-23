@@ -112,13 +112,18 @@ tests/
   agent.test.ts     # 31 tests via node:test
 scripts/
   build.mjs         # esbuild bundler
-packaging/          # Fedora RPM packaging
-  rpm/
-    SPECS/supa-ai.spec   # RPM spec file
-    SOURCES/             # Source tarballs (generated)
-    build-rpm.sh         # rpmbuild script
-    mock.cfg             # mock config for COPR/koji
-  install-local.sh       # Quick install without rpmbuild
+packaging/          # Cross-platform packaging
+  rpm/              # Fedora/RHEL RPM
+    SPECS/supa-ai.spec
+    build-rpm.sh
+    mock.cfg
+  windows/          # Windows single-exe + installer
+    build-exe.mjs       # Node SEA builder → supa-ai.exe
+    build-windows.ps1   # Full Windows build script
+    supa-ai.iss         # Inno Setup installer
+    supa-ai.bat         # Portable CLI launcher
+    supa-ai-web.bat     # Portable web UI launcher
+  install-local.sh       # Quick Linux install to /opt/supa-ai
   supa-ai.service        # systemd unit
   supa-ai.desktop        # Desktop entry
 dist/
@@ -199,6 +204,34 @@ sudo ./packaging/install-local.sh
 - `/usr/share/applications/supa-ai.desktop` — desktop entry
 - `/etc/supa-ai/config.json` — default config (endpoint, model, permission mode)
 - Config & sessions per-user at `~/.config/supa-ai/`
+
+### 🪟 Windows App (Single .exe — no Node.js install needed)
+
+Supa AI ships as **standalone `.exe` files** built with Node SEA (Single Executable Application) — just double-click, no dependencies:
+
+```powershell
+# Build the Windows EXEs + installer (run on Windows)
+powershell -ExecutionPolicy Bypass -File packaging\windows\build-windows.ps1
+
+# Output:
+#   dist\windows\supa-ai.exe          — Coding CLI (95 MB, self-contained)
+#   dist\windows\supa-ai-web.exe      — Web UI on http://localhost:3003
+#   dist\windows\installer\SupaAI-Setup-2.0.0.exe  — Inno Setup installer (if IS installed)
+```
+
+**Portable use** (no install): copy `dist/windows/supa-ai.exe` anywhere and run it.
+
+**Installer** (Inno Setup): installs to `C:\Program Files\SupaAI\`, adds Start Menu + Desktop shortcuts, adds to PATH:
+```powershell
+# Build installer only (requires Inno Setup 6 — https://jrsoftware.org/isdl.php)
+iscc packaging\windows\supa-ai.iss
+```
+
+**Batch launchers** (if you prefer .bat over .exe):
+- `packaging/windows/supa-ai.bat` — opens CLI in Windows Terminal
+- `packaging/windows/supa-ai-web.bat` — starts web server + opens browser
+
+**Windows config & sessions** live at `%USERPROFILE%\.config\supa-ai\` (same path structure as Linux).
 
 ## Environment Variables
 
