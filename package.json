@@ -2,6 +2,8 @@
   "name": "supa-ai",
   "version": "2.0.0",
   "description": "TypeScript autonomous AI agent & minimal localhost studio powered by Qwen3-8B on Google Colab (Ollama CUDA + Cloudflare Tunnel)",
+  "author": "Md Najmus Sakib Nahid",
+  "license": "MIT",
   "type": "module",
   "main": "src/server.ts",
   "bin": {
@@ -41,6 +43,7 @@
     "electron": "^45.8.2",
     "electron-packager": "^17.1.2",
     "esbuild": "^0.28.2",
+    "rcedit": "^5.0.2",
     "typescript": "^7.0.2"
   },
   "allowScripts": {

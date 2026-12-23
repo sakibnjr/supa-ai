@@ -2,6 +2,7 @@
 
 Name:           supa-ai
 Version:        2.0.0
+Vendor:         Md Najmus Sakib Nahid
 Release:        2%{?dist}
 Summary:        Supa AI — Standalone TUI Coding Agent (Claude Code style)
 License:        MIT

@@ -13,6 +13,14 @@ process.env.PORT = String(PORT);
 if (!process.env.ENDPOINT_URL) process.env.ENDPOINT_URL = "http://localhost:11434";
 if (!process.env.IMAGE_ENDPOINT_URL) process.env.IMAGE_ENDPOINT_URL = "";
 
+app.setName("Supa AI");
+app.setAboutPanelOptions({
+  applicationName: "Supa AI",
+  applicationVersion: "2.0.0",
+  copyright: "Copyright © 2026 Md Najmus Sakib Nahid",
+  credits: "Built by Md Najmus Sakib Nahid",
+});
+
 // Resolve the bundled server + public assets relative to the app
 // (works both in dev: electron packaging/electron/main.cjs  and packaged)
 const APP_ROOT = path.resolve(__dirname, "..", "..");

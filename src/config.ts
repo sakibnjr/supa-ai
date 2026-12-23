@@ -39,7 +39,7 @@ export const DEFAULT_CONFIG: SupaConfig = {
   theme: "dark",
   compactThreshold: 12,
   projects: [],
-  userName: "",
+  userName: "Md Najmus Sakib Nahid",
 };
 
 function ensureConfigDir(): void {
@@ -57,7 +57,10 @@ export function loadConfig(): SupaConfig {
     if (fs.existsSync(CONFIG_FILE)) {
       const raw = fs.readFileSync(CONFIG_FILE, "utf8");
       const parsed = JSON.parse(raw) as Partial<SupaConfig>;
-      return { ...DEFAULT_CONFIG, ...parsed };
+      const merged = { ...DEFAULT_CONFIG, ...parsed };
+      // Don't let empty saved values override defaults
+      if (!merged.userName) merged.userName = DEFAULT_CONFIG.userName;
+      return merged;
     }
   } catch {
     // fall through to defaults

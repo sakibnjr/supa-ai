@@ -25,6 +25,31 @@ fs.cpSync(ELECTRON_DIST, OUT, { recursive: true });
 console.log("==> Renaming electron.exe -> SupaAI.exe...");
 fs.renameSync(path.join(OUT, "electron.exe"), path.join(OUT, "SupaAI.exe"));
 
+console.log("==> Setting Windows exe metadata (publisher: Md Najmus Sakib Nahid)...");
+try {
+  const { execFileSync } = await import("node:child_process");
+  const os = await import("node:os");
+  const rceditBin = path.join(ROOT, "node_modules", "rcedit", "bin", "rcedit-x64.exe");
+  // rcedit can fail to commit on some mounted filesystems — edit a temp copy, then move back
+  const tmpExe = path.join(os.tmpdir(), "SupaAI-meta.exe");
+  fs.copyFileSync(path.join(OUT, "SupaAI.exe"), tmpExe);
+  execFileSync(rceditBin, [
+    tmpExe,
+    "--set-version-string", "ProductName", "Supa AI",
+    "--set-version-string", "CompanyName", "Md Najmus Sakib Nahid",
+    "--set-version-string", "FileDescription", "Supa AI - Autonomous AI Coding Agent",
+    "--set-version-string", "OriginalFilename", "SupaAI.exe",
+    "--set-version-string", "LegalCopyright", "Copyright 2026 Md Najmus Sakib Nahid",
+    "--set-file-version", "2.0.0.0",
+    "--set-product-version", "2.0.0.0",
+  ], { stdio: "inherit" });
+  fs.copyFileSync(tmpExe, path.join(OUT, "SupaAI.exe"));
+  fs.rmSync(tmpExe, { force: true });
+  console.log("    Exe metadata set (publisher: Md Najmus Sakib Nahid).");
+} catch (e) {
+  console.log("    (rcedit skipped:", String(e.message || e).slice(0, 120), ")");
+}
+
 console.log("==> Adding app files (resources/app)...");
 const appDir = path.join(OUT, "resources", "app");
 fs.mkdirSync(appDir, { recursive: true });

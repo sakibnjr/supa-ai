@@ -4,7 +4,7 @@
 
 #define MyAppName "Supa AI"
 #define MyAppVersion "2.0.0"
-#define MyAppPublisher "Sakib"
+#define MyAppPublisher "Md Najmus Sakib Nahid"
 #define MyAppURL "https://github.com/sakibnjr/supa-ai"
 #define MyAppExeName "supa-ai.exe"
 
@@ -12,7 +12,7 @@
 AppId={{A1B2C3D4-SUPA-AI01-2026-000000000001}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
-AppPublisher={#MyAppPublisher}
+AppPublisher=Md Najmus Sakib Nahid
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
