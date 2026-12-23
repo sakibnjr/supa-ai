@@ -1,0 +1,16 @@
+[Unit]
+Description=Supa AI Web UI Server (port 3003)
+After=network.target ollama.service
+Wants=ollama.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/supa-ai
+Environment="PORT=3003"
+Environment="NODE_ENV=production"
+ExecStart=/usr/local/bin/supa-ai-web
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

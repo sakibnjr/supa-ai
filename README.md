@@ -93,13 +93,13 @@ Config saved at `~/.config/supa-ai/config.json`. Sessions saved at `~/.config/su
 ```text
 src/
   types.ts          # Strict TypeScript interfaces (messages, tools, plans, SSE events)
-  cli.ts            # NEW — Full TUI coding CLI with slash commands
-  coding-agent.ts   # NEW — Agent loop: parallel tools + permissions + compaction
-  coding-tools.ts   # NEW — 14 coding tools (shell, fs, git, glob, grep, patch, tests)
-  patch.ts          # NEW — SEARCH/REPLACE patch engine + .supa-backup revert
-  permissions.ts    # NEW — read-only/auto/full modes + risk classification
-  config.ts         # NEW — ~/.config/supa-ai/config.json
-  session.ts        # NEW — Session persistence (~/.config/supa-ai/sessions/)
+  cli.ts            # Full TUI coding CLI with slash commands
+  coding-agent.ts   # Agent loop: parallel tools + permissions + compaction
+  coding-tools.ts   # 14 coding tools (shell, fs, git, glob, grep, patch, tests)
+  patch.ts          # SEARCH/REPLACE patch engine + .supa-backup revert
+  permissions.ts    # read-only/auto/full modes + risk classification
+  config.ts         # ~/.config/supa-ai/config.json
+  session.ts        # Session persistence (~/.config/supa-ai/sessions/)
   memory.ts         # Persistent JSON long-term memory
   tasks.ts          # Persistent JSON to-do store
   plans.ts          # Persistent JSON plan store
@@ -112,6 +112,15 @@ tests/
   agent.test.ts     # 31 tests via node:test
 scripts/
   build.mjs         # esbuild bundler
+packaging/          # Fedora RPM packaging
+  rpm/
+    SPECS/supa-ai.spec   # RPM spec file
+    SOURCES/             # Source tarballs (generated)
+    build-rpm.sh         # rpmbuild script
+    mock.cfg             # mock config for COPR/koji
+  install-local.sh       # Quick install without rpmbuild
+  supa-ai.service        # systemd unit
+  supa-ai.desktop        # Desktop entry
 dist/
   server.mjs        # Production web server bundle
   cli.mjs           # Production CLI bundle
@@ -154,7 +163,41 @@ npm run cli
 - **GitHub:** https://github.com/sakibnjr/supa-ai.git
 - **Heroku:** https://supa-ai-sakib-67a60636004e.herokuapp.com/ (`npm start` → `dist/server.mjs`)
 - **Kaggle GPU Notebook (T4 x2):** Ollama + image gen backend via Cloudflare tunnel
-- **Fedora RPM:** package `dist/cli.mjs` as a standalone binary — see `package.json` `bin` entry
+
+### 🐧 Fedora / RPM Package
+
+```bash
+# 1. Install build deps (one-time)
+sudo dnf install rpm-build rpmdevtools nodejs npm git
+
+# 2. Build the RPM
+./packaging/rpm/build-rpm.sh
+
+# 3. Install the built RPM
+sudo dnf install ~/rpmbuild/RPMS/noarch/supa-ai-2.0.0-1.*.noarch.rpm
+
+# 4. Run
+supa-ai              # Coding CLI (interactive TUI)
+supa-ai-web          # Web UI on http://localhost:3003
+
+# 5. (Optional) Run web UI as a systemd service
+sudo systemctl enable --now supa-ai
+```
+
+**Quick install without rpmbuild** (bundles + installs to `/opt/supa-ai`):
+
+```bash
+sudo ./packaging/install-local.sh
+```
+
+**RPM contents:**
+- `/usr/bin/supa-ai` — coding CLI wrapper
+- `/usr/bin/supa-ai-web` — web UI wrapper  
+- `/usr/share/supa-ai/` — app files (dist/, src/, public/)
+- `/usr/lib/systemd/system/supa-ai.service` — systemd unit for web UI
+- `/usr/share/applications/supa-ai.desktop` — desktop entry
+- `/etc/supa-ai/config.json` — default config (endpoint, model, permission mode)
+- Config & sessions per-user at `~/.config/supa-ai/`
 
 ## Environment Variables
 

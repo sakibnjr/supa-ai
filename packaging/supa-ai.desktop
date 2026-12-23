@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Supa AI
+Comment=Autonomous AI Agent — Web UI (http://localhost:3003)
+Exec=/usr/local/bin/supa-ai-web
+Type=Application
+Icon=utilities-terminal
+Categories=Development;Utility;
+Terminal=false
+StartupNotify=true
+MimeType=x-scheme-handler/supa-ai;
