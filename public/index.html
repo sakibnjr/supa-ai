@@ -2,226 +2,134 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Supa AI</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <!-- Minimal Sidebar -->
+  <div class="app">
+    <!-- ══════════ SIDEBAR ══════════ -->
     <aside class="sidebar" id="sidebar">
-      <div class="sidebar-header">
-        <span class="wordmark">supa<span class="wordmark-dim">.ai</span></span>
-        <button class="btn-icon" id="newChatBtn" type="button" title="New chat" aria-label="New chat">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path d="M12 5v14M5 12h14"/>
-          </svg>
+      <div class="sidebar-top">
+        <div class="tabs">
+          <button class="tab active" id="tabWork" type="button">Work</button>
+          <button class="tab" id="tabCode" type="button">Code</button>
+        </div>
+        <button class="new-session-btn" id="newSessionBtn" type="button">
+          <span class="plus">+</span> New Session
+        </button>
+        <button class="context-btn" id="contextBtn" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          Context
         </button>
       </div>
 
-      <nav class="chat-list" id="chatList" aria-label="Conversations"></nav>
+      <div class="sidebar-scroll">
+        <div class="section-label">Projects</div>
+        <nav class="project-list" id="projectList"></nav>
+        <button class="add-project-btn" id="addProjectBtn" type="button">+ Add project</button>
 
-      <div class="sidebar-footer">
-        <button class="sidebar-link" id="openInspectorBtn" type="button">
-          <span>Tasks, Memory &amp; Files</span>
-          <span class="sidebar-badge" id="inspectorCount">0</span>
-        </button>
-        <button class="status-trigger" id="openSettingsBtn" type="button" title="Settings & Endpoint">
-          <span class="status-left">
-            <span class="status-dot" id="statusDot"></span>
-            <span class="status-text" id="statusText">Connecting</span>
-          </span>
-          <span class="latency-text" id="latencyBadge"></span>
-        </button>
-        <div class="gpu-stats-line" id="gpuStatsLine">GPU: checking...</div>
+        <div class="section-label">Sessions</div>
+        <nav class="session-list" id="sessionList"></nav>
+      </div>
+
+      <div class="sidebar-footer" id="userBar">
+        <div class="avatar" id="avatar">U</div>
+        <div class="user-info">
+          <div class="user-name" id="userName">user</div>
+          <div class="workspace-name" id="workspaceName">Default Workspace</div>
+        </div>
       </div>
     </aside>
 
-    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+    <!-- ══════════ MAIN ══════════ -->
+    <main class="main" id="main">
+      <!-- Empty state: logo + greeting + composer -->
+      <div class="empty-state" id="emptyState">
+        <div class="logo" id="logo">🦊</div>
+        <h1 class="greeting" id="greeting">Start a <span class="greet-icon">🖥️</span> local session in <span class="greet-folder" id="greetFolder">📁 supaai</span></h1>
 
-    <!-- Main Canvas -->
-    <main class="main is-empty" id="mainArea">
-      <header class="topbar">
-        <div class="topbar-left">
-          <button class="btn-icon mobile-only" id="menuBtn" type="button" aria-label="Toggle sidebar">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-              <path d="M4 7h16M4 12h16M4 17h16"/>
-            </svg>
-          </button>
-          <span class="model-title" id="modelNameLabel">Qwen3.6-35B</span>
-          <span class="model-divider">/</span>
-          <span class="model-sub" id="agentSubLabel">Agent · 23 tools</span>
-        </div>
-
-        <div class="topbar-right">
-          <button class="btn-icon" id="exportChatBtn" type="button" title="Export chat as Markdown">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-              <polyline points="7 10 12 15 17 10"/>
-              <line x1="12" y1="15" x2="12" y2="3"/>
-            </svg>
-          </button>
-          <button class="btn-icon" id="clearChatBtn" type="button" title="Clear chat">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-              <path d="M3 6h18"/>
-              <path d="M8 6V4h8v2"/>
-              <path d="M19 6l-1 14H6L5 6"/>
-            </svg>
-          </button>
-        </div>
-      </header>
-
-      <!-- Active Chat Stream (hidden when empty) -->
-      <section class="messages-viewport" id="messagesViewport">
-        <div class="messages-container" id="messagesContainer"></div>
-      </section>
-
-      <!-- Greeting + Centered Composer (ChatGPT-style empty state; drops to bottom during active chat) -->
-      <div class="composer-region" id="composerRegion">
-        <div class="hero-greeting" id="heroGreeting">
-          <h1 class="greeting-title" id="greetingTitle">What can I help with?</h1>
-          <p class="greeting-sub" id="greetingSub">Qwen3.6-35B-A3B · FLUX.2-klein &amp; Chroma images · 23 agent tools</p>
-        </div>
-
-        <div class="composer-shell">
-          <div class="attachment-bar hidden" id="attachmentBar"></div>
-          <form class="composer" id="chatForm">
-            <input
-              type="file"
-              id="fileInput"
-              class="hidden"
-              accept=".txt,.md,.js,.ts,.tsx,.jsx,.py,.json,.csv,.html,.css,.sql,.yml,.yaml,.log"
-            />
-            <textarea
-              id="promptInput"
-              rows="1"
-              placeholder="Ask anything"
-              autocomplete="off"
-            ></textarea>
-            <div class="composer-toolbar">
-              <div class="composer-tools-left">
-                <button class="composer-pill-btn" id="attachBtn" type="button" title="Attach text or code file">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                    <path d="M12 5v14M5 12h14"/>
-                  </svg>
-                </button>
-                <button type="button" class="composer-pill-btn active" id="toolsToggleBtn" title="Toggle autonomous agent tools">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                    <circle cx="12" cy="12" r="9"/>
-                    <path d="M3.6 9h16.8M3.6 15h16.8M12 3a14.5 14.5 0 0 0 0 18M12 3a14.5 14.5 0 0 1 0 18"/>
-                  </svg>
-                  <span>Agent</span>
-                </button>
-                <button type="button" class="composer-pill-btn" id="reasonToggleBtn" title="Toggle step-by-step reasoning">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                    <path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2h6c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"/>
-                  </svg>
-                  <span>Reason</span>
-                </button>
-              </div>
-              <div class="composer-tools-right">
-                <button class="btn-send" id="sendBtn" type="submit" aria-label="Send">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
-                    <path d="M12 19V5M5 12l7-7 7 7"/>
-                  </svg>
-                </button>
-                <button class="btn-stop hidden" id="stopBtn" type="button" aria-label="Stop">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-                    <rect x="4" y="4" width="16" height="16" rx="2"/>
-                  </svg>
-                </button>
-              </div>
+        <div class="composer" id="composer">
+          <textarea id="promptInput" rows="1" placeholder="What do you want to build?" autocomplete="off"></textarea>
+          <div class="composer-bar">
+            <div class="composer-left">
+              <button class="chip-btn" id="attachBtn" type="button" title="Attach file">+</button>
+              <button class="chip-btn" id="localBtn" type="button" title="Local mode">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+                Local
+              </button>
+              <button class="chip-btn" id="editsBtn" type="button" title="Accept edits mode">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                Accept Edits
+              </button>
             </div>
-          </form>
+            <div class="composer-right">
+              <button class="model-select" id="modelSelect" type="button" title="Select model">
+                <span class="model-flame">🔥</span>
+                <span id="modelLabel">Mistral Large 4 High</span>
+              </button>
+              <button class="icon-btn" id="micBtn" type="button" title="Voice input">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 19v3"/></svg>
+              </button>
+              <button class="send-btn" id="sendBtn" type="button" title="Send">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+              </button>
+            </div>
+          </div>
         </div>
+      </div>
 
-        <!-- ChatGPT-style Quick Task Pills + Dynamic Suggestions -->
-        <div class="task-dock" id="taskDock">
-          <div class="task-pills" id="taskPills"></div>
-          <div class="task-suggestions hidden" id="taskSuggestions"></div>
+      <!-- Active chat -->
+      <div class="chat-view hidden" id="chatView">
+        <div class="messages" id="messages"></div>
+        <div class="composer composer-docked" id="composerDocked">
+          <textarea id="promptInput2" rows="1" placeholder="What do you want to build?" autocomplete="off"></textarea>
+          <div class="composer-bar">
+            <div class="composer-left">
+              <button class="chip-btn" type="button" title="Attach">+</button>
+              <button class="chip-btn" type="button" title="Local mode">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+                Local
+              </button>
+              <button class="chip-btn" type="button" title="Accept edits">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                Accept Edits
+              </button>
+            </div>
+            <div class="composer-right">
+              <button class="model-select" type="button"><span class="model-flame">🔥</span><span>Mistral Large 4 High</span></button>
+              <button class="send-btn" id="sendBtn2" type="button" title="Send">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </main>
   </div>
 
-  <!-- Settings Modal -->
-  <div class="modal-overlay hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+  <!-- Settings modal -->
+  <div class="modal hidden" id="settingsModal">
     <div class="modal-card">
-      <div class="modal-header">
-        <h2 id="settingsTitle">Agent Settings</h2>
-        <button class="btn-icon" id="closeSettingsBtn" type="button" aria-label="Close">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path d="M18 6L6 18M6 6l12 12"/>
-          </svg>
-        </button>
+      <div class="modal-head">
+        <h2>Settings</h2>
+        <button class="icon-btn" id="closeSettings" type="button">✕</button>
       </div>
       <div class="modal-body">
-        <label class="field-label" for="endpointInput">Colab Ollama Tunnel URL</label>
-        <input
-          id="endpointInput"
-          class="text-input"
-          type="url"
-          placeholder="https://xxxx.trycloudflare.com"
-        />
-        <label class="field-label" for="imageEndpointInput" style="margin-top: 8px;">Image Server URL (Chroma + FLUX.2-klein)</label>
-        <input
-          id="imageEndpointInput"
-          class="text-input"
-          type="url"
-          placeholder="https://yyyy.trycloudflare.com"
-        />
-        <label class="field-label" for="computeUnitsInput" style="margin-top: 8px;">Colab Compute Units Balance (0 = Free Tier)</label>
-        <input
-          id="computeUnitsInput"
-          class="text-input"
-          type="number"
-          min="0"
-          step="1"
-          placeholder="0"
-        />
-        <label class="field-label" for="systemPromptInput" style="margin-top: 8px;">Custom System Prompt (optional)</label>
-        <textarea
-          id="systemPromptInput"
-          class="text-area-input"
-          rows="3"
-          placeholder="Leave blank to use default autonomous agent instructions..."
-        ></textarea>
-        <div class="test-result hidden" id="testResult"></div>
+        <label>Ollama endpoint</label>
+        <input id="endpointInput" type="url" placeholder="http://localhost:11434" />
+        <label>Model</label>
+        <input id="modelInput" type="text" placeholder="huihui_ai/qwen3.6-abliterated:35b" />
+        <label>Image server URL</label>
+        <input id="imageEndpointInput" type="url" placeholder="https://..." />
+        <label>Your name</label>
+        <input id="userNameInput" type="text" placeholder="your name" />
       </div>
-      <div class="modal-footer">
-        <button class="btn-ghost" id="testEndpointBtn" type="button">Test</button>
-        <button class="btn-solid" id="saveSettingsBtn" type="button">Save</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Memory & Workspace Inspector Modal -->
-  <div class="modal-overlay hidden" id="inspectorModal" role="dialog" aria-modal="true" aria-labelledby="inspectorTitle">
-    <div class="modal-card modal-wide">
-      <div class="modal-header">
-        <h2 id="inspectorTitle">Tasks, Memory &amp; Workspace</h2>
-        <button class="btn-icon" id="closeInspectorBtn" type="button" aria-label="Close">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path d="M18 6L6 18M6 6l12 12"/>
-          </svg>
-        </button>
-      </div>
-      <div class="modal-body inspector-body">
-        <div class="inspector-section">
-          <div class="inspector-heading">Tasks</div>
-          <div class="inspector-list" id="tasksList"></div>
-        </div>
-        <div class="inspector-section">
-          <div class="inspector-heading">Persistent Memory</div>
-          <div class="inspector-list" id="memoryList"></div>
-        </div>
-        <div class="inspector-section">
-          <div class="inspector-heading">Agent Workspace Files (<code>agent_workspace/</code>)</div>
-          <div class="inspector-list" id="workspaceList"></div>
-        </div>
+      <div class="modal-foot">
+        <button class="btn-ghost" id="testBtn" type="button">Test</button>
+        <button class="btn-solid" id="saveSettings" type="button">Save</button>
       </div>
     </div>
   </div>

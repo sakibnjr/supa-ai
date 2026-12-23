@@ -15,6 +15,8 @@ import {
 } from "./tools.ts";
 import { listMemories, deleteMemory } from "./memory.ts";
 import { listTasks, toggleTask, deleteTask } from "./tasks.ts";
+import { listSessions, loadSession } from "./session.ts";
+import { loadConfig, saveConfig } from "./config.ts";
 import type { AgentStreamEvent, AgentStreamRequest, HealthResult } from "./types.ts";
 
 const PORT = Number(process.env.PORT) || 3003;
@@ -191,6 +193,80 @@ export function createServer(): http.Server {
 
     if (method === "GET" && url.pathname === "/api/workspace") {
       return sendJson(res, 200, { files: listWorkspaceFiles() });
+    }
+
+    // Projects list (sidebar)
+    if (method === "GET" && url.pathname === "/api/projects") {
+      const cfg = loadConfig();
+      let projects = cfg.projects || [];
+      // Ensure the active working directory is always listed
+      if (cfg.workingDirectory && !projects.includes(cfg.workingDirectory)) {
+        projects = [cfg.workingDirectory, ...projects];
+        saveConfig({ projects: projects.slice(0, 20) });
+      }
+      const list = projects.map((p) => {
+        let exists = false;
+        try { exists = fs.existsSync(p) && fs.statSync(p).isDirectory(); } catch { /* ignore */ }
+        return { path: p, name: path.basename(p) || p, exists };
+      });
+      return sendJson(res, 200, { projects: list, active: cfg.workingDirectory });
+    }
+
+    if (method === "POST" && url.pathname === "/api/projects") {
+      const body = await readJsonBody<{ path?: string }>(req);
+      const p = String(body.path || "").trim();
+      if (!p) return sendJson(res, 400, { error: "path required" });
+      if (!fs.existsSync(p) || !fs.statSync(p).isDirectory()) {
+        return sendJson(res, 400, { error: "Not a valid directory" });
+      }
+      const cfg = loadConfig();
+      const projects = cfg.projects || [];
+      if (!projects.includes(p)) {
+        projects.unshift(p);
+        saveConfig({ projects: projects.slice(0, 20), workingDirectory: p });
+      } else {
+        saveConfig({ workingDirectory: p });
+      }
+      return sendJson(res, 200, { ok: true, active: p });
+    }
+
+    if (method === "DELETE" && url.pathname.startsWith("/api/projects/")) {
+      const p = decodeURIComponent(url.pathname.slice("/api/projects/".length));
+      const cfg = loadConfig();
+      saveConfig({ projects: (cfg.projects || []).filter((x) => x !== p) });
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // Switch active project
+    if (method === "POST" && url.pathname === "/api/projects/activate") {
+      const body = await readJsonBody<{ path?: string }>(req);
+      const p = String(body.path || "").trim();
+      if (!p || !fs.existsSync(p)) return sendJson(res, 400, { error: "Invalid path" });
+      saveConfig({ workingDirectory: p });
+      return sendJson(res, 200, { ok: true, active: p });
+    }
+
+    // Sessions list (sidebar) — from CLI session store
+    if (method === "GET" && url.pathname === "/api/sessions") {
+      return sendJson(res, 200, { sessions: listSessions().slice(0, 30) });
+    }
+
+    if (method === "GET" && url.pathname.startsWith("/api/sessions/")) {
+      const id = decodeURIComponent(url.pathname.slice("/api/sessions/".length));
+      const s = loadSession(id);
+      return sendJson(res, s ? 200 : 404, s ? { session: s } : { error: "not found" });
+    }
+
+    // User profile
+    if (method === "GET" && url.pathname === "/api/profile") {
+      const cfg = loadConfig();
+      return sendJson(res, 200, { userName: cfg.userName || "user", workspace: cfg.workingDirectory });
+    }
+
+    if (method === "POST" && url.pathname === "/api/profile") {
+      const body = await readJsonBody<{ userName?: string }>(req);
+      if (body.userName) saveConfig({ userName: String(body.userName).slice(0, 40) });
+      return sendJson(res, 200, { ok: true });
     }
 
     if (method === "GET" && url.pathname === "/api/tasks") {

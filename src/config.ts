@@ -17,6 +17,8 @@ export interface SupaConfig {
   contextWindow: number;
   theme: "dark" | "light";
   compactThreshold: number;
+  projects: string[];
+  userName: string;
 }
 
 const CONFIG_DIR = path.join(os.homedir(), ".config", "supa-ai");
@@ -36,6 +38,8 @@ export const DEFAULT_CONFIG: SupaConfig = {
   contextWindow: 8192,
   theme: "dark",
   compactThreshold: 12,
+  projects: [],
+  userName: "",
 };
 
 function ensureConfigDir(): void {

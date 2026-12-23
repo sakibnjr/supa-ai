@@ -16,9 +16,10 @@ if ($isAdmin) {
 Write-Host "==> Installing Supa AI to $INSTALL_DIR ..." -ForegroundColor Cyan
 New-Item -ItemType Directory -Force -Path $INSTALL_DIR | Out-Null
 
-# Copy binaries + web assets
+# Copy binaries + web assets (clean dest first to avoid stale/nested files)
 Copy-Item "$SRC\supa-ai.exe" "$INSTALL_DIR\supa-ai.exe" -Force
 Copy-Item "$SRC\supa-ai-web.exe" "$INSTALL_DIR\supa-ai-web.exe" -Force
+Remove-Item "$INSTALL_DIR\public" -Recurse -Force -ErrorAction SilentlyContinue
 Copy-Item "$SRC\public" "$INSTALL_DIR\public" -Recurse -Force
 Copy-Item "$ROOT\README.md" "$INSTALL_DIR\README.md" -Force -ErrorAction SilentlyContinue
 
