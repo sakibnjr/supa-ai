@@ -20,6 +20,9 @@
     "build:windows": "node packaging/windows/build-exe.mjs",
     "build:linux": "node packaging/linux/build-bin.mjs",
     "build:all": "npm run build && npm run build:cli && npm run build:cli:cjs && npm run build:windows",
+    "app": "electron packaging/electron/main.cjs",
+    "pack:win": "electron-packager . SupaAI --platform=win32 --arch=x64 --out=dist/app --overwrite --prune=true --asar=true",
+    "pack:linux": "electron-packager . supa-ai --platform=linux --arch=x64 --out=dist/app --overwrite --prune=true --asar=true",
     "start": "node dist/server.mjs",
     "start:dev": "node src/server.ts",
     "test": "node --test tests/agent.test.ts"
@@ -35,7 +38,12 @@
   "license": "MIT",
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "electron": "^45.8.2",
+    "electron-packager": "^17.1.2",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
+  },
+  "allowScripts": {
+    "electron@45.8.2": true
   }
 }

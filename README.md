@@ -226,26 +226,29 @@ sudo ./packaging/install-local.sh
 - `/etc/supa-ai/config.json` — default config
 - Per-user config & sessions: `~/.config/supa-ai/`
 
-### 🪟 Windows App (Single .exe — no Node.js install needed)
+### 🪟 Windows — Native Desktop App (like ChatGPT / Claude / Antigravity)
 
-Supa AI ships as **standalone `.exe` files** built with Node SEA (Single Executable Application) — just double-click, no dependencies:
+The **main app is a true native desktop window** — no browser. Built with Electron:
 
 ```powershell
-# Build the Windows EXEs + installer (run on Windows)
-powershell -ExecutionPolicy Bypass -File packaging\windows\build-windows.ps1
+# 1. Build the native app (uses local Electron runtime)
+node packaging/electron/build-app.mjs
+# → dist\app\SupaAI-win32-x64\SupaAI.exe
 
-# Output:
-#   dist\windows\supa-ai.exe          — Coding CLI (95 MB, self-contained)
-#   dist\windows\supa-ai-web.exe      — Web UI on http://localhost:3003
-#   dist\windows\installer\SupaAI-Setup-2.0.0.exe  — Inno Setup installer (if IS installed)
+# 2. Double-click SupaAI.exe — native window opens with the sidebar UI
+#    (or install everything:)
+powershell -ExecutionPolicy Bypass -File packaging\windows\install.ps1
+# → Desktop + Start Menu shortcut: "Supa AI" (the native app)
 ```
 
-**Portable use** (no install): copy `dist/windows/supa-ai.exe` anywhere and run it.
+The native app starts its own server in-process on `127.0.0.1:3210` and opens a native window with the sidebar UI (Projects, Sessions, composer). It minimizes to the system tray. Config at `%USERPROFILE%\.config\supa-ai\`.
 
-**Installer** (Inno Setup): installs to `C:\Program Files\SupaAI\`, adds Start Menu + Desktop shortcuts, adds to PATH:
+### 🪟 Windows — Standalone .exe (no Node.js needed)
+
 ```powershell
-# Build installer only (requires Inno Setup 6 — https://jrsoftware.org/isdl.php)
-iscc packaging\windows\supa-ai.iss
+node packaging/windows/build-exe.mjs
+#   dist\windows\supa-ai.exe          — TUI coding CLI (95 MB, self-contained)
+#   dist\windows\supa-ai-web.exe      — Web UI on http://localhost:3003
 ```
 
 **Batch launchers** (if you prefer .bat over .exe):
