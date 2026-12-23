@@ -127,4 +127,12 @@ export type AgentStreamEvent =
   | {
       type: "error";
       error: string;
+    }
+  | {
+      type: "permission_request";
+      id: string;
+      toolName: string;
+      args: Record<string, unknown>;
+      risk: string;
+      reason: string;
     };

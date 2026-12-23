@@ -67,6 +67,7 @@ fs.cpSync(path.join(ROOT, "dist", "server.cjs"), path.join(appDir, "dist", "serv
 fs.cpSync(path.join(ROOT, "dist", "public"), path.join(appDir, "dist", "public"), { recursive: true });
 fs.mkdirSync(path.join(appDir, "packaging", "electron"), { recursive: true });
 fs.cpSync(path.join(ROOT, "packaging", "electron", "main.cjs"), path.join(appDir, "packaging", "electron", "main.cjs"));
+fs.cpSync(path.join(ROOT, "packaging", "electron", "preload.cjs"), path.join(appDir, "packaging", "electron", "preload.cjs"));
 if (fs.existsSync(path.join(ROOT, "packaging", "electron", "icon.png"))) {
   fs.cpSync(path.join(ROOT, "packaging", "electron", "icon.png"), path.join(appDir, "packaging", "electron", "icon.png"));
 }

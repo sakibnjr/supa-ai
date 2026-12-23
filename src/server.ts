@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runAgentStream } from "./agent.ts";
+import { runCodingAgentStream } from "./coding-agent.ts";
+import { classifyRisk } from "./permissions.ts";
 import {
   AGENT_TOOLS,
   IMAGES_DIR,
@@ -309,23 +311,42 @@ export function createServer(): http.Server {
       return;
     }
 
-    if (method === "POST" && url.pathname === "/api/chat/stream") {
+    // ═══ Coding agent stream (full agentic: shell, real FS, git, patch — 37 tools) ═══
+    // Permission flow: dangerous ops emit a `permission_request` SSE event and wait
+    // for the client to POST /api/permission { id, approved }.
+    const pendingPermissions = new Map<string, { resolve: (v: boolean) => void; timer: ReturnType<typeof setTimeout> }>();
+
+    if (method === "POST" && url.pathname === "/api/permission") {
+      const body = await readJsonBody<{ id?: string; approved?: boolean }>(req);
+      const entry = body.id ? pendingPermissions.get(body.id) : undefined;
+      if (entry) {
+        clearTimeout(entry.timer);
+        pendingPermissions.delete(body.id!);
+        entry.resolve(Boolean(body.approved));
+        return sendJson(res, 200, { ok: true });
+      }
+      return sendJson(res, 404, { error: "no pending permission" });
+    }
+
+    if (method === "POST" && url.pathname === "/api/coding/stream") {
       const controller = new AbortController();
       res.on("close", () => {
         if (!res.writableEnded) controller.abort();
       });
 
       try {
-        const body = await readJsonBody<AgentStreamRequest>(req);
+        const body = await readJsonBody<AgentStreamRequest & { permissionMode?: string }>(req);
         const message = typeof body.message === "string" ? body.message.trim() : "";
-        if (!message) {
-          return sendJson(res, 400, { error: "Message is required" });
-        }
+        if (!message) return sendJson(res, 400, { error: "Message is required" });
 
         const endpoint = normalizeEndpoint(body.endpoint);
         if (typeof body.imageEndpoint === "string" && body.imageEndpoint.trim()) {
           setImageEndpoint(body.imageEndpoint);
         }
+        const cfg = loadConfig();
+        const permissionMode = (body.permissionMode === "read-only" || body.permissionMode === "full" || body.permissionMode === "auto")
+          ? body.permissionMode
+          : cfg.permissionMode;
 
         res.writeHead(200, {
           "Content-Type": "text/event-stream; charset=utf-8",
@@ -333,28 +354,55 @@ export function createServer(): http.Server {
           Connection: "keep-alive",
           "X-Accel-Buffering": "no",
         });
-        // Flush headers immediately and keep Heroku's router alive during cold model loads / image gen
         res.write(": connected\n\n");
         const keepalive = setInterval(() => {
           if (!res.writableEnded) res.write(": ping\n\n");
         }, 10000);
 
         const emit = (event: AgentStreamEvent): void => {
-          if (!res.writableEnded) {
-            res.write(`data: ${JSON.stringify(event)}\n\n`);
-          }
+          if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
         };
 
         try {
-          await runAgentStream(
-            { ...body, message },
+          await runCodingAgentStream(
+            message,
             endpoint,
             OLLAMA_MODEL,
+            {
+              permissionMode,
+              enableThinking: Boolean(body.enableThinking),
+              systemPrompt: body.systemPrompt,
+              history: Array.isArray(body.history)
+                ? body.history.map((m) => ({ role: m.role, content: String(m.content), timestamp: new Date().toISOString() }))
+                : [],
+              compactThreshold: cfg.compactThreshold,
+              onPermissionRequest: (toolName, args, risk, reason) => {
+                // Auto-approve safe/caution in auto+full; ask via SSE for the rest
+                if (permissionMode === "full") return Promise.resolve(true);
+                if (permissionMode === "auto" && (risk === "safe" || risk === "caution")) return Promise.resolve(true);
+                if (permissionMode === "read-only" && risk === "safe") return Promise.resolve(true);
+                const id = `perm_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+                emit({ type: "permission_request", id, toolName, args, risk, reason });
+                return new Promise<boolean>((resolve) => {
+                  const timer = setTimeout(() => {
+                    pendingPermissions.delete(id);
+                    resolve(false); // deny on timeout
+                  }, 120000);
+                  pendingPermissions.set(id, { resolve, timer });
+                });
+              },
+            },
             emit,
             controller.signal
           );
         } finally {
           clearInterval(keepalive);
+          // Resolve any lingering permission requests as denied
+          for (const [, entry] of pendingPermissions) {
+            clearTimeout(entry.timer);
+            entry.resolve(false);
+          }
+          pendingPermissions.clear();
         }
 
         if (!res.writableEnded) res.end();
@@ -363,12 +411,10 @@ export function createServer(): http.Server {
           if (!res.writableEnded) res.end();
           return;
         }
-        const message = err instanceof Error ? err.message : String(err);
-        if (!res.headersSent) {
-          return sendJson(res, 502, { error: message });
-        }
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!res.headersSent) return sendJson(res, 502, { error: msg });
         if (!res.writableEnded) {
-          res.write(`data: ${JSON.stringify({ type: "error", error: message })}\n\n`);
+          res.write(`data: ${JSON.stringify({ type: "error", error: msg })}\n\n`);
           res.end();
         }
       }

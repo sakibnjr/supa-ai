@@ -3,7 +3,7 @@
 // Starts the zero-dep HTTP server IN-PROCESS, then opens a native BrowserWindow.
 // No browser chrome, no terminal — double-click the exe and the app opens.
 
-const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain } = require("electron");
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, dialog } = require("electron");
 const path = require("path");
 const fs = require("fs");
 
@@ -61,6 +61,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       spellcheck: false,
+      preload: path.join(APP_ROOT, "packaging", "electron", "preload.cjs"),
     },
   });
 
@@ -102,6 +103,15 @@ function createTray() {
 }
 
 app.whenReady().then(() => {
+  // Native folder picker for the renderer (Add project)
+  ipcMain.handle("pick-folder", async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: "Choose a project folder",
+      properties: ["openDirectory", "createDirectory"],
+    });
+    return result.canceled ? null : result.filePaths[0];
+  });
+
   // Start the in-process server
   server = createServer();
   server.listen(PORT, "127.0.0.1", () => {

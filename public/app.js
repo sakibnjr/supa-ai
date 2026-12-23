@@ -142,8 +142,11 @@ async function send(text) {
   chat.messages.push(assistantMsg);
   renderMessages();
 
+  // auto-edit chip → permission mode (on = auto, off = read-only)
+  const permissionMode = $("editsBtn").classList.contains("active") ? "auto" : "read-only";
+
   try {
-    const res = await fetch("/api/chat/stream", {
+    const res = await fetch("/api/coding/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -153,6 +156,7 @@ async function send(text) {
         imageEndpoint: state.imageEndpoint,
         enableTools: state.agentOn,
         enableThinking: false,
+        permissionMode,
       }),
       signal: state.abortController.signal,
     });
@@ -175,7 +179,9 @@ async function send(text) {
             const t = assistantMsg.tools.find((x) => x.name === ev.name && x.durationMs === 0);
             if (t) { t.ok = ev.ok; t.durationMs = ev.durationMs; }
             renderMessages();
-          } else if (ev.type === "done") { assistantMsg.content = ev.reply; }
+          }
+          else if (ev.type === "permission_request") { showPermissionPrompt(ev); }
+          else if (ev.type === "done") { assistantMsg.content = ev.reply; }
         } catch { /* skip */ }
       }
     }
@@ -187,6 +193,38 @@ async function send(text) {
     saveChats();
     renderMessages();
   }
+}
+
+// ---------- Inline permission prompt (agentic approval, Claude-style) ----------
+function showPermissionPrompt(ev) {
+  const box = $("messages");
+  const div = document.createElement("div");
+  div.className = "msg";
+  div.id = "perm-" + ev.id;
+  const argsPreview = JSON.stringify(ev.args).slice(0, 200);
+  div.innerHTML = `
+    <div class="msg-role">permission</div>
+    <div class="perm-card">
+      <div class="perm-title">⚠ <span class="tool-name">${esc(ev.toolName)}</span> wants to run</div>
+      <div class="perm-reason">${esc(ev.reason)} <span class="perm-risk">[${esc(ev.risk)}]</span></div>
+      <code class="perm-args">${esc(argsPreview)}${JSON.stringify(ev.args).length > 200 ? "…" : ""}</code>
+      <div class="perm-actions">
+        <button class="solid-btn" data-approve="true">allow</button>
+        <button class="ghost-btn" data-approve="false">deny</button>
+      </div>
+    </div>`;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+  div.querySelectorAll("button").forEach((b) => {
+    b.addEventListener("click", async () => {
+      await fetch("/api/permission", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: ev.id, approved: b.dataset.approve === "true" }),
+      });
+      div.remove();
+    });
+  });
 }
 
 // ---------- Wiring ----------
@@ -202,7 +240,13 @@ function setupComposer(inputId, btnId) {
 
 $("newSessionBtn").addEventListener("click", () => { newChat(); $("promptInput2").focus(); });
 $("addProjectBtn").addEventListener("click", async () => {
-  const p = prompt("Project folder path:", state.activeProject || "C:\\");
+  // Native folder picker inside the desktop app; text prompt in browser
+  let p = null;
+  if (window.supaAI && window.supaAI.pickFolder) {
+    p = await window.supaAI.pickFolder();
+  } else {
+    p = prompt("Project folder path:", state.activeProject || "C:\\");
+  }
   if (p) { await api("/api/projects", { method: "POST", body: { path: p } }); await loadMeta(); }
 });
 $("contextBtn").addEventListener("click", () => $("settingsModal").classList.remove("hidden"));
