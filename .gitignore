@@ -1,5 +1,13 @@
 node_modules/
 dist/
+# Keep the stable Windows build artifacts tracked in git
+!dist/windows/
+!dist/windows/**
+dist/windows/*.blob
+dist/windows/*.json
+dist/windows/*-entry.cjs
+dist/windows/*-bundle.cjs
+dist/windows/web-launcher.cjs
 .env
 .env.local
 .DS_Store

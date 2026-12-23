@@ -9,8 +9,12 @@ const DIST_PUBLIC = path.join(DIST, "public");
 async function build() {
   const startedAt = Date.now();
 
-  fs.rmSync(DIST, { recursive: true, force: true });
+  // Only clean what we rebuild — preserve dist/windows/ (SEA exes) and other artifacts
+  fs.rmSync(DIST_PUBLIC, { recursive: true, force: true });
   fs.mkdirSync(DIST_PUBLIC, { recursive: true });
+  for (const f of ["server.mjs", "server.cjs", "server.mjs.map", "cli.mjs", "cli.cjs"]) {
+    fs.rmSync(path.join(DIST, f), { force: true });
+  }
 
   await esbuild.build({
     entryPoints: [path.join(ROOT, "src", "server.ts")],

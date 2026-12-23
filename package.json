@@ -17,6 +17,8 @@
     "build": "npm run typecheck && node scripts/build.mjs",
     "build:cli": "esbuild src/cli.ts --bundle --platform=node --format=esm --outfile=dist/cli.mjs --banner:js=\"import { createRequire } from 'module'; const require = createRequire(import.meta.url);\"",
     "build:cli:cjs": "esbuild src/cli.ts --bundle --platform=node --format=cjs --outfile=dist/cli.cjs",
+    "build:windows": "node packaging/windows/build-exe.mjs",
+    "build:all": "npm run build && npm run build:cli && npm run build:cli:cjs && npm run build:windows",
     "start": "node dist/server.mjs",
     "start:dev": "node src/server.ts",
     "test": "node --test tests/agent.test.ts"
