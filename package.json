@@ -23,8 +23,8 @@
     "build:linux": "node packaging/linux/build-bin.mjs",
     "build:all": "npm run build && npm run build:cli && npm run build:cli:cjs && npm run build:windows",
     "app": "electron packaging/electron/main.cjs",
-    "pack:win": "electron-packager . SupaAI --platform=win32 --arch=x64 --out=dist/app --overwrite --prune=true --asar=true",
-    "pack:linux": "electron-packager . supa-ai --platform=linux --arch=x64 --out=dist/app --overwrite --prune=true --asar=true",
+    "pack:win": "node packaging/electron/build-app.mjs",
+    "pack:linux": "node packaging/electron/build-app-linux.mjs",
     "start": "node dist/server.mjs",
     "start:dev": "node src/server.ts",
     "test": "node --test tests/agent.test.ts"

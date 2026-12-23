@@ -178,52 +178,45 @@ npm run cli
 - **Kaggle GPU Notebook (T4 x2):** https://www.kaggle.com/code/sakibnjr/notebookcfc90040c9/edit — see Kaggle/Colab section above
 - **Docker:** `docker build -t supa-ai . && docker run -p 3003:3003 supa-ai`
 
-### 🐧 Fedora / Linux — Standalone Binary (same as Windows exe)
+### 🐧 Linux — Native Desktop App (same UI as Windows)
 
-**Primary app = single self-contained binary** (Node SEA) — no Node.js install needed, same as the Windows `.exe`:
+The **primary app on Linux is the same native Electron GUI as Windows** — identical UI and functionality (same `server.cjs`, same `dist/public`, same `main.cjs`):
 
 ```bash
-# On your Fedora machine, build the standalone binary:
-sudo dnf install nodejs npm git
-./packaging/linux/build.sh            # → dist/linux/supa-ai (single ELF binary, ~95MB)
+# Build the Linux native app (auto-downloads Electron runtime on first run)
+node packaging/electron/build-app-linux.mjs
+# → dist/app/supa-ai-linux-x64/supa-ai   (ELF binary, ~120MB runtime)
 
-# Run it — full-screen TUI, no dependencies:
-./dist/linux/supa-ai                  # TUI coding agent
-./dist/linux/supa-ai-web              # optional web UI on :3003
+# Run directly
+dist/app/supa-ai-linux-x64/supa-ai
 ```
 
-### 🐧 Fedora RPM Package
+### 🐧 Fedora RPM Package (GUI app + TUI + web UI)
 
 ```bash
 # 1. Install build deps (one-time)
-sudo dnf install rpm-build rpmdevtools nodejs npm git
+sudo dnf install rpm-build rpmdevtools nodejs npm git unzip
 
-# 2. Build the RPM (builds the standalone binary inside, then rpmbuild)
-./packaging/rpm/build-rpm.sh          # add --rpm to also build the binary first
+# 2. Build the RPM (builds Electron GUI + TUI binary inside)
+./packaging/rpm/build-rpm.sh
 
 # 3. Install
-sudo dnf install ~/rpmbuild/RPMS/x86_64/supa-ai-2.0.0-2.*.x86_64.rpm
+sudo dnf install ~/rpmbuild/RPMS/x86_64/supa-ai-2.0.0-3.*.x86_64.rpm
 
-# 4. Run
-supa-ai              # 💻 Standalone TUI coding agent (primary)
-supa-ai-web          # 🌐 Optional web UI on http://localhost:3003
-sudo systemctl enable --now supa-ai-web   # web UI as background service
-```
-
-**Quick install without rpmbuild** (installs to `/opt/supa-ai`):
-```bash
-sudo ./packaging/install-local.sh
+# 4. Run — same as Windows
+supa-ai              # 🖥️ NATIVE GUI app (app menu / launcher — same UI as Windows)
+supa-ai-tui          # 💻 Terminal TUI (for SSH/headless)
+supa-ai-web          # 🌐 Optional browser UI on :3003
+sudo systemctl enable --now supa-ai-web   # web UI as a service
 ```
 
 **RPM contents:**
-- `/usr/bin/supa-ai` — **standalone TUI binary** (self-contained, Node SEA — primary app)
-- `/usr/bin/supa-ai-tui` — terminal launcher alias
-- `/usr/bin/supa-ai-web` — optional web UI binary
-- `/usr/share/supa-ai/public/` — web UI static assets
-- `/usr/share/applications/supa-ai.desktop` — terminal launcher (TUI)
-- `/usr/share/applications/supa-ai-web.desktop` — browser UI launcher
+- `/usr/bin/supa-ai` — **native GUI app launcher** (Electron, `/usr/lib/supa-ai/app/`)
+- `/usr/bin/supa-ai-tui` — standalone terminal TUI binary
+- `/usr/bin/supa-ai-web` — optional web UI
+- `/usr/share/applications/supa-ai.desktop` — app menu entry (icon: `hicolor/256x256/supa-ai.png`)
 - `/usr/lib/systemd/system/supa-ai-web.service` — optional web UI service
-- `/etc/supa-ai/config.json` — default config
+- `/etc/supa-ai/config.json` — default config (publisher: Md Najmus Sakib Nahid)
 - Per-user config & sessions: `~/.config/supa-ai/`
 
 ### 🪟 Windows — Native Desktop App (like ChatGPT / Claude / Antigravity)
