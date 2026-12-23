@@ -46,6 +46,7 @@ function createWindow() {
     minHeight: 620,
     backgroundColor: "#0d0d0f",
     title: "Supa AI",
+    icon: path.join(APP_ROOT, "packaging", "electron", "icon.png"),
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
@@ -71,27 +72,25 @@ function createWindow() {
 }
 
 function createTray() {
-  // Simple orange dot icon generated at runtime
-  const icon = nativeImage.createFromBuffer(
-    Buffer.from(
-      "89504e470d0a1a0a0000000d49484452000000200000002008060000007447e784" +
-      "0000004549444ae426082", "hex"
-    )
-  );
-  const trayIcon = icon.isEmpty()
-    ? nativeImage.createEmpty()
-    : icon;
-  tray = new Tray(trayIcon.isEmpty() ? undefined : trayIcon);
-  if (!tray) return;
-  tray.setToolTip("Supa AI");
-  tray.setContextMenu(Menu.buildFromTemplate([
-    { label: "Open Supa AI", click: () => { if (mainWindow) { mainWindow.show(); mainWindow.focus(); } else createWindow(); } },
-    { type: "separator" },
-    { label: "Quit", click: () => { app.isQuitting = true; app.quit(); } },
-  ]));
-  tray.on("click", () => {
-    if (mainWindow) { mainWindow.show(); mainWindow.focus(); } else createWindow();
-  });
+  try {
+    const iconPath = path.join(APP_ROOT, "packaging", "electron", "icon.png");
+    const icon = fs.existsSync(iconPath)
+      ? nativeImage.createFromPath(iconPath)
+      : nativeImage.createEmpty();
+    if (icon.isEmpty()) return; // no tray icon available — skip tray, app still works
+    tray = new Tray(icon);
+    tray.setToolTip("Supa AI");
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: "Open Supa AI", click: () => { if (mainWindow) { mainWindow.show(); mainWindow.focus(); } else createWindow(); } },
+      { type: "separator" },
+      { label: "Quit", click: () => { app.isQuitting = true; app.quit(); } },
+    ]));
+    tray.on("click", () => {
+      if (mainWindow) { mainWindow.show(); mainWindow.focus(); } else createWindow();
+    });
+  } catch (e) {
+    console.warn("Tray unavailable:", e.message);
+  }
 }
 
 app.whenReady().then(() => {

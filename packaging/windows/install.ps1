@@ -41,32 +41,30 @@ if ($userPath -notlike "*$INSTALL_DIR*") {
     $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
 }
 
-# Start Menu shortcuts
+# Start Menu shortcuts — ONLY the native app (clean, one entry)
 $startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\SupaAI"
 New-Item -ItemType Directory -Force -Path $startMenu | Out-Null
 
-# TUI CLI shortcut - opens in Windows Terminal
+# Remove any old extra shortcuts from previous installs
+Remove-Item "$startMenu\Supa AI (CLI).lnk" -ErrorAction SilentlyContinue
+Remove-Item "$startMenu\Supa AI Web UI.lnk" -ErrorAction SilentlyContinue
+Remove-Item "$startMenu\Supa AI.lnk" -ErrorAction SilentlyContinue
+
 $ws = New-Object -ComObject WScript.Shell
-$sc = $ws.CreateShortcut("$startMenu\Supa AI (CLI).lnk")
-$sc.TargetPath = "wt.exe"
-$sc.Arguments = "-d `"$INSTALL_DIR`" `"$INSTALL_DIR\supa-ai.exe`""
-$sc.WorkingDirectory = $INSTALL_DIR
-$sc.Description = "Supa AI - Standalone TUI Coding Agent"
-$sc.Save()
 
-# Web UI shortcut
-$sc2 = $ws.CreateShortcut("$startMenu\Supa AI Web UI.lnk")
-$sc2.TargetPath = "$INSTALL_DIR\supa-ai-web.exe"
-$sc2.WorkingDirectory = $INSTALL_DIR
-$sc2.Description = "Supa AI Web UI on http://localhost:3003"
-$sc2.Save()
+# Desktop path (robust)
+$desktop = Join-Path $env:USERPROFILE "Desktop"
+if (-not (Test-Path $desktop)) { $desktop = [Environment]::GetFolderPath("Desktop") }
+Remove-Item "$desktop\Supa AI (CLI).lnk" -ErrorAction SilentlyContinue
+Remove-Item "$desktop\Supa AI Web UI.lnk" -ErrorAction SilentlyContinue
+Remove-Item "$desktop\Supa AI.lnk" -ErrorAction SilentlyContinue
 
-# Native desktop app shortcut (Electron - the main GUI app)
+# Native desktop app shortcut (Electron - the ONLY app the user wants)
 if (Test-Path "$APP_DST\SupaAI.exe") {
     $scApp = $ws.CreateShortcut("$startMenu\Supa AI.lnk")
     $scApp.TargetPath = "$APP_DST\SupaAI.exe"
     $scApp.WorkingDirectory = $APP_DST
-    $scApp.Description = "Supa AI - Native desktop app (no browser)"
+    $scApp.Description = "Supa AI - Native desktop app"
     $scApp.Save()
 
     $scDesk = $ws.CreateShortcut("$desktop\Supa AI.lnk")
@@ -74,25 +72,16 @@ if (Test-Path "$APP_DST\SupaAI.exe") {
     $scDesk.WorkingDirectory = $APP_DST
     $scDesk.Description = "Supa AI - Native desktop app"
     $scDesk.Save()
+    Write-Host "    Native app shortcut: Start Menu + Desktop 'Supa AI'" -ForegroundColor Green
+} else {
+    Write-Host "    WARNING: Native app not built yet. Run: node packaging/electron/build-app.mjs" -ForegroundColor Yellow
 }
-
-# Desktop shortcuts
-$desktop = Join-Path $env:USERPROFILE "Desktop"
-if (-not (Test-Path $desktop)) { $desktop = [Environment]::GetFolderPath("Desktop") }
-$sc3 = $ws.CreateShortcut("$desktop\Supa AI (CLI).lnk")
-$sc3.TargetPath = "wt.exe"
-$sc3.Arguments = "-d `"$INSTALL_DIR`" `"$INSTALL_DIR\supa-ai.exe`""
-$sc3.WorkingDirectory = $INSTALL_DIR
-$sc3.Save()
 
 Write-Host ""
 Write-Host "==> Installed successfully!" -ForegroundColor Green
 Write-Host "    Location:     $INSTALL_DIR"
-Write-Host "    Start Menu:   $startMenu"
-Write-Host "    Desktop:      Supa AI (CLI).lnk"
-Write-Host "    PATH:         supa-ai command available in NEW terminals"
+Write-Host "    Start Menu:   SupaAI\\Supa AI.lnk  (only the native app)"
+Write-Host "    Desktop:      Supa AI.lnk"
+Write-Host "    PATH:         supa-ai / supa-ai-web commands available in NEW terminals (no shortcuts)"
 Write-Host ""
-Write-Host "Run now:"
-Write-Host "    Supa AI.lnk        # 🖥️ NATIVE DESKTOP APP (double-click - no browser, like ChatGPT/Claude app)" -ForegroundColor Green
-Write-Host "    supa-ai            # TUI coding agent (open a new terminal first)" -ForegroundColor Cyan
-Write-Host "    supa-ai-web        # Web UI on http://localhost:3003" -ForegroundColor Cyan
+Write-Host "Run now: double-click Desktop 'Supa AI' - native app window opens (no browser)." -ForegroundColor Green

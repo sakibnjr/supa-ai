@@ -42,6 +42,9 @@ fs.cpSync(path.join(ROOT, "dist", "server.cjs"), path.join(appDir, "dist", "serv
 fs.cpSync(path.join(ROOT, "dist", "public"), path.join(appDir, "dist", "public"), { recursive: true });
 fs.mkdirSync(path.join(appDir, "packaging", "electron"), { recursive: true });
 fs.cpSync(path.join(ROOT, "packaging", "electron", "main.cjs"), path.join(appDir, "packaging", "electron", "main.cjs"));
+if (fs.existsSync(path.join(ROOT, "packaging", "electron", "icon.png"))) {
+  fs.cpSync(path.join(ROOT, "packaging", "electron", "icon.png"), path.join(appDir, "packaging", "electron", "icon.png"));
+}
 
 // Also bundle the CLI bundle so the app dir is self-sufficient
 fs.cpSync(path.join(ROOT, "dist", "cli.cjs"), path.join(appDir, "dist", "cli.cjs"));
