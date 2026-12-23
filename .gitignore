@@ -1,16 +1,20 @@
 node_modules/
 dist/
-# Keep the stable Windows build artifacts tracked in git
+# Keep stable build artifacts tracked in git
 !dist/windows/
 !dist/windows/**
+!dist/rpm/
+!dist/rpm/**
 dist/windows/*.blob
 dist/windows/*.json
 dist/windows/*-entry.cjs
 dist/windows/*-bundle.cjs
 dist/windows/web-launcher.cjs
+dist/rpm/*.rpm.tmp
 .env
 .env.local
 .DS_Store
 *.log
 data/
 agent_workspace/
+dist/rpm/

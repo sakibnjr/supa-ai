@@ -25,6 +25,7 @@
     "app": "electron packaging/electron/main.cjs",
     "pack:win": "node packaging/electron/build-app.mjs",
     "pack:linux": "node packaging/electron/build-app-linux.mjs",
+    "pack:rpm": "node scripts/build-rpm.mjs",
     "start": "node dist/server.mjs",
     "start:dev": "node src/server.ts",
     "test": "node --test tests/agent.test.ts"
