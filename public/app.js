@@ -1,23 +1,21 @@
-// Supa AI — sidebar UI app logic
+// supa.ai — original UI logic
 
 const $ = (id) => document.getElementById(id);
 
 const state = {
   projects: [],
   activeProject: "",
-  sessions: [],
   endpoint: localStorage.getItem("supa_endpoint") || "",
   model: localStorage.getItem("supa_model") || "",
   imageEndpoint: localStorage.getItem("supa_image_endpoint") || "",
   userName: localStorage.getItem("supa_username") || "",
-  chats: JSON.parse(localStorage.getItem("supa_chats_v2") || "[]"),
+  chats: JSON.parse(localStorage.getItem("supa_chats_v3") || "[]"),
   activeChatId: null,
   isGenerating: false,
   abortController: null,
-  acceptEdits: true,
+  agentOn: true,
 };
 
-// ---------- API helper ----------
 async function api(path, opts = {}) {
   const res = await fetch(path, {
     headers: { "Content-Type": "application/json" },
@@ -27,105 +25,80 @@ async function api(path, opts = {}) {
   return res.json();
 }
 
-// ---------- Sidebar ----------
-const DOT_COLORS = ["#a78bfa", "#3ddc84", "#60a5fa", "#f472b6", "#fbbf24", "#f87171", "#22d3ee", "#fb923c"];
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
 
-function renderProjects() {
-  const list = $("projectList");
-  list.innerHTML = "";
-  state.projects.forEach((p, i) => {
-    const el = document.createElement("div");
-    el.className = "project-item" + (p.path === state.activeProject ? " active" : "");
-    const color = DOT_COLORS[i % DOT_COLORS.length];
-    el.innerHTML = `<span class="dot" style="background:${color}"></span><span>${esc(p.name)}${p.exists === false ? " ⚠" : ""}</span>`;
-    el.title = p.path;
-    el.onclick = () => activateProject(p.path);
-    list.appendChild(el);
+// ---------- Rail / projects ----------
+const PROJECT_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+function renderRail() {
+  const rail = $("projectList");
+  rail.innerHTML = "";
+  state.projects.slice(0, 8).forEach((p, i) => {
+    const b = document.createElement("button");
+    b.className = "rail-proj" + (p.path === state.activeProject ? " active" : "");
+    b.textContent = p.name.slice(0, 1).toUpperCase();
+    b.title = p.path;
+    b.onclick = () => activateProject(p.path);
+    rail.appendChild(b);
   });
-  // Greeting folder name
   const active = state.projects.find((p) => p.path === state.activeProject);
-  $("greetFolder").textContent = "📁 " + (active ? active.name : "workspace");
-  $("workspaceName").textContent = active ? active.name : "Default Workspace";
+  $("projectChip").textContent = active ? active.name : "no project";
 }
 
 async function activateProject(p) {
   state.activeProject = p;
   await api("/api/projects/activate", { method: "POST", body: { path: p } }).catch(() => {});
-  renderProjects();
+  renderRail();
 }
 
-function renderSessions() {
-  const list = $("sessionList");
-  list.innerHTML = "";
-  if (state.sessions.length === 0) {
-    list.innerHTML = `<div style="padding:6px 10px;font-size:12px;color:var(--text-faint)">No sessions yet</div>`;
-    return;
-  }
-  for (const s of state.sessions) {
-    const el = document.createElement("div");
-    el.className = "session-item";
-    el.innerHTML = `<span class="dot" style="background:var(--text-faint)"></span><span>${esc(s.title || s.id)}</span>`;
-    el.title = `${s.messages?.length || 0} messages — ${s.updatedAt?.slice(0, 16) || ""}`;
-    list.appendChild(el);
-  }
-}
-
-async function loadSidebarData() {
+async function loadMeta() {
   try {
-    const [proj, sess, profile, cfg] = await Promise.all([
-      api("/api/projects"),
-      api("/api/sessions"),
-      api("/api/profile"),
-      api("/api/config"),
+    const [proj, profile, cfg] = await Promise.all([
+      api("/api/projects"), api("/api/profile"), api("/api/config"),
     ]);
     state.projects = proj.projects || [];
     state.activeProject = proj.active || "";
-    state.sessions = sess.sessions || [];
-    if (profile.userName) { state.userName = profile.userName; $("userName").textContent = profile.userName; }
     if (!state.endpoint) state.endpoint = cfg.defaultEndpoint;
-    if (!state.model) state.model = cfg.ollamaModel || cfg.modelName;
-    renderProjects();
-    renderSessions();
-  } catch (e) {
-    console.error("sidebar load failed", e);
+    if (!state.model) state.model = cfg.ollamaModel || "qwen3.6-35b";
+    $("modelLabel").textContent = state.model.split("/").pop().split(":")[0];
+    if (profile.userName) {
+      state.userName = profile.userName;
+      $("avatar").textContent = profile.userName.slice(0, 1).toUpperCase();
+    }
+    renderRail();
+    checkHealth();
+  } catch (e) { console.error(e); }
+}
+
+async function checkHealth() {
+  try {
+    const r = await api(`/api/health?endpoint=${encodeURIComponent(state.endpoint)}`);
+    $("statusDot").className = "status-dot " + (r.online ? "on" : "off");
+    $("statusText").textContent = r.online ? `${r.latencyMs}ms` : "offline";
+  } catch {
+    $("statusDot").className = "status-dot off";
+    $("statusText").textContent = "offline";
   }
 }
 
 // ---------- Chat ----------
 function newChat() {
-  const chat = { id: Date.now().toString(36), title: "New session", messages: [], tools: [] };
+  const chat = { id: Date.now().toString(36), title: "new chat", messages: [] };
   state.chats.unshift(chat);
   state.activeChatId = chat.id;
   saveChats();
-  showChatView();
+  showChat();
 }
-
-function saveChats() {
-  localStorage.setItem("supa_chats_v2", JSON.stringify(state.chats.slice(0, 50)));
-}
-
-function showChatView() {
-  $("emptyState").classList.add("hidden");
-  $("chatView").classList.remove("hidden");
-  renderMessages();
-}
-
-function showEmptyState() {
-  $("emptyState").classList.remove("hidden");
-  $("chatView").classList.add("hidden");
-}
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
+function saveChats() { localStorage.setItem("supa_chats_v3", JSON.stringify(state.chats.slice(0, 50))); }
+function showChat() { $("emptyState").classList.add("hidden"); $("chatView").classList.remove("hidden"); renderMessages(); }
 
 function md(text) {
-  // Simple markdown: code blocks, inline code, bold
   let html = esc(text);
-  html = html.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => `<pre><code>${code}</code></pre>`);
+  html = html.replace(/```(\w*)\n([\s\S]*?)```/g, (_, l, code) => `<pre><code>${code}</code></pre>`);
   html = html.replace(/`([^`]+)`/g, "<code>$1</code>");
   html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-  html = html.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img src="$2" alt="$1" style="max-width:100%;border-radius:8px">');
+  html = html.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img src="$2" alt="$1">');
   return html;
 }
 
@@ -137,15 +110,15 @@ function renderMessages() {
   for (const m of chat.messages) {
     const div = document.createElement("div");
     div.className = "msg";
-    div.innerHTML = `<div class="msg-role ${m.role}">${m.role === "user" ? "You" : "Supa AI"}</div><div class="msg-body">${md(m.content)}</div>`;
+    div.innerHTML = `<div class="msg-role ${m.role}">${m.role === "user" ? "you" : "supa"}</div><div class="msg-body">${md(m.content)}</div>`;
     box.appendChild(div);
-    if (m.tools && m.tools.length) {
+    if (m.tools?.length) {
       const trace = document.createElement("div");
       trace.className = "tool-trace";
       for (const t of m.tools) {
         const row = document.createElement("div");
-        row.className = "tool-row " + (t.ok ? "ok" : "err");
-        row.innerHTML = `<span>${t.ok ? "✓" : "✗"}</span><span class="tool-name">${esc(t.name)}</span><span>${t.durationMs}ms</span>`;
+        row.className = "tool-row" + (t.ok ? "" : " err");
+        row.innerHTML = `<span class="tick">${t.ok ? "✓" : "✗"}</span><span class="tool-name">${esc(t.name)}</span><span>${t.durationMs}ms</span>`;
         trace.appendChild(row);
       }
       div.appendChild(trace);
@@ -161,11 +134,10 @@ async function send(text) {
   chat.messages.push({ role: "user", content: text });
   chat.title = text.slice(0, 40);
   saveChats();
-  showChatView();
+  showChat();
 
   state.isGenerating = true;
   state.abortController = new AbortController();
-
   const assistantMsg = { role: "assistant", content: "", tools: [] };
   chat.messages.push(assistantMsg);
   renderMessages();
@@ -179,12 +151,11 @@ async function send(text) {
         history: chat.messages.slice(0, -2).map((m) => ({ role: m.role, content: m.content })),
         endpoint: state.endpoint,
         imageEndpoint: state.imageEndpoint,
-        enableTools: true,
+        enableTools: state.agentOn,
         enableThinking: false,
       }),
       signal: state.abortController.signal,
     });
-
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buf = "";
@@ -204,13 +175,12 @@ async function send(text) {
             const t = assistantMsg.tools.find((x) => x.name === ev.name && x.durationMs === 0);
             if (t) { t.ok = ev.ok; t.durationMs = ev.durationMs; }
             renderMessages();
-          }
-          else if (ev.type === "done") { assistantMsg.content = ev.reply; }
+          } else if (ev.type === "done") { assistantMsg.content = ev.reply; }
         } catch { /* skip */ }
       }
     }
   } catch (e) {
-    if (e.name !== "AbortError") assistantMsg.content += `\n\n*Error: ${e.message}*`;
+    if (e.name !== "AbortError") assistantMsg.content += `\n\n*error: ${e.message}*`;
   } finally {
     state.isGenerating = false;
     state.abortController = null;
@@ -219,54 +189,36 @@ async function send(text) {
   }
 }
 
-// ---------- Wire up ----------
+// ---------- Wiring ----------
 function setupComposer(inputId, btnId) {
-  const input = $(inputId);
-  const btn = $(btnId);
-  const autoGrow = () => {
-    input.style.height = "auto";
-    input.style.height = Math.min(input.scrollHeight, 200) + "px";
-  };
-  input.addEventListener("input", autoGrow);
+  const input = $(inputId), btn = $(btnId);
+  const grow = () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 180) + "px"; };
+  input.addEventListener("input", grow);
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      const v = input.value;
-      input.value = "";
-      autoGrow();
-      send(v);
-    }
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); const v = input.value; input.value = ""; grow(); send(v); }
   });
-  btn.addEventListener("click", () => {
-    const v = input.value;
-    input.value = "";
-    autoGrow();
-    send(v);
-  });
+  btn.addEventListener("click", () => { const v = input.value; input.value = ""; grow(); send(v); });
 }
 
 $("newSessionBtn").addEventListener("click", () => { newChat(); $("promptInput2").focus(); });
 $("addProjectBtn").addEventListener("click", async () => {
-  const p = prompt("Enter project folder path:", state.activeProject || "C:\\");
-  if (p) {
-    await api("/api/projects", { method: "POST", body: { path: p } });
-    await loadSidebarData();
-  }
+  const p = prompt("Project folder path:", state.activeProject || "C:\\");
+  if (p) { await api("/api/projects", { method: "POST", body: { path: p } }); await loadMeta(); }
 });
 $("contextBtn").addEventListener("click", () => $("settingsModal").classList.remove("hidden"));
-$("closeSettings").addEventListener("click", () => $("settingsModal").classList.add("hidden"));
 $("userBar").addEventListener("click", () => $("settingsModal").classList.remove("hidden"));
-$("tabWork").addEventListener("click", () => {
-  $("tabWork").classList.add("active"); $("tabCode").classList.remove("active");
+$("closeSettings").addEventListener("click", () => $("settingsModal").classList.add("hidden"));
+
+$("agentToggle").addEventListener("click", () => {
+  state.agentOn = !state.agentOn;
+  $("agentToggle").classList.toggle("active", state.agentOn);
 });
-$("tabCode").addEventListener("click", () => {
-  $("tabCode").classList.add("active"); $("tabWork").classList.remove("active");
-});
-$("editsBtn").addEventListener("click", () => {
-  state.acceptEdits = !state.acceptEdits;
-  $("editsBtn").classList.toggle("active", state.acceptEdits);
-});
+$("editsBtn").addEventListener("click", () => $("editsBtn").classList.toggle("active"));
 $("editsBtn").classList.add("active");
+
+document.querySelectorAll(".quick-chip").forEach((chip) => {
+  chip.addEventListener("click", () => send(chip.dataset.q));
+});
 
 $("saveSettings").addEventListener("click", async () => {
   state.endpoint = $("endpointInput").value.trim() || state.endpoint;
@@ -277,25 +229,18 @@ $("saveSettings").addEventListener("click", async () => {
   localStorage.setItem("supa_model", state.model);
   localStorage.setItem("supa_image_endpoint", state.imageEndpoint);
   localStorage.setItem("supa_username", state.userName);
-  if (state.userName) $("userName").textContent = state.userName;
+  if (state.userName) $("avatar").textContent = state.userName.slice(0, 1).toUpperCase();
+  $("modelLabel").textContent = state.model.split("/").pop().split(":")[0];
   await api("/api/profile", { method: "POST", body: { userName: state.userName } }).catch(() => {});
   $("settingsModal").classList.add("hidden");
+  checkHealth();
 });
 
 $("testBtn").addEventListener("click", async () => {
   const r = await api(`/api/health?endpoint=${encodeURIComponent($("endpointInput").value || state.endpoint)}`);
-  alert(r.online ? `✅ Online (${r.latencyMs}ms)` : `❌ Offline: ${r.error || "unreachable"}`);
+  alert(r.online ? `online — ${r.latencyMs}ms` : `offline: ${r.error || "unreachable"}`);
 });
 
-// Model select cycles through a few presets
-$("modelSelect").addEventListener("click", () => {
-  const models = ["Mistral Large 4 High", "Mistral Large 4", "Mistral 5 Flash", "Local Qwen3.6-35B"];
-  const cur = $("modelLabel").textContent;
-  const next = models[(models.indexOf(cur) + 1) % models.length];
-  $("modelLabel").textContent = next;
-});
-
-// Init
 setupComposer("promptInput", "sendBtn");
 setupComposer("promptInput2", "sendBtn2");
-loadSidebarData();
+loadMeta();

@@ -3,133 +3,135 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Supa AI</title>
+  <title>supa.ai</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <div class="app">
-    <!-- ══════════ SIDEBAR ══════════ -->
-    <aside class="sidebar" id="sidebar">
-      <div class="sidebar-top">
-        <div class="tabs">
-          <button class="tab active" id="tabWork" type="button">Work</button>
-          <button class="tab" id="tabCode" type="button">Code</button>
-        </div>
-        <button class="new-session-btn" id="newSessionBtn" type="button">
-          <span class="plus">+</span> New Session
-        </button>
-        <button class="context-btn" id="contextBtn" type="button">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-          Context
-        </button>
+    <!-- ═══ Slim sidebar — supa.ai original ═══ -->
+    <aside class="rail">
+      <div class="rail-logo" title="supa.ai">
+        <svg width="26" height="26" viewBox="0 0 32 32" fill="none">
+          <rect width="32" height="32" rx="8" fill="#ff6b1a"/>
+          <path d="M10 20.5c1.2 1.4 3 2.2 5 2.2 2.8 0 4.6-1.4 4.6-3.4 0-4.6-8.8-2.6-8.8-6.9 0-1.9 1.7-3.2 4-3.2 1.8 0 3.4.7 4.5 1.9l-1.4 2c-.8-.9-1.9-1.4-3.1-1.4-1.5 0-2.4.8-2.4 1.9 0 3.9 8.9 2.4 8.9 6.8 0 2.2-1.9 3.7-4.9 3.7-2.3 0-4.2-1-5.4-2.6L10 20.5z" fill="#0a0a0b"/>
+        </svg>
       </div>
 
-      <div class="sidebar-scroll">
-        <div class="section-label">Projects</div>
-        <nav class="project-list" id="projectList"></nav>
-        <button class="add-project-btn" id="addProjectBtn" type="button">+ Add project</button>
+      <button class="rail-btn primary" id="newSessionBtn" title="New chat">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
 
-        <div class="section-label">Sessions</div>
-        <nav class="session-list" id="sessionList"></nav>
-      </div>
+      <div class="rail-section" id="projectList"></div>
 
-      <div class="sidebar-footer" id="userBar">
-        <div class="avatar" id="avatar">U</div>
-        <div class="user-info">
-          <div class="user-name" id="userName">user</div>
-          <div class="workspace-name" id="workspaceName">Default Workspace</div>
-        </div>
+      <div class="rail-spacer"></div>
+
+      <button class="rail-btn" id="contextBtn" title="Settings">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+
+      <div class="rail-user" id="userBar" title="Profile">
+        <div class="avatar" id="avatar">S</div>
       </div>
     </aside>
 
-    <!-- ══════════ MAIN ══════════ -->
-    <main class="main" id="main">
-      <!-- Empty state: logo + greeting + composer -->
-      <div class="empty-state" id="emptyState">
-        <div class="logo" id="logo">🦊</div>
-        <h1 class="greeting" id="greeting">Start a <span class="greet-icon">🖥️</span> local session in <span class="greet-folder" id="greetFolder">📁 supaai</span></h1>
+    <!-- ═══ Project strip (thin, above main) ═══ -->
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <span class="wordmark">supa<span class="wordmark-dim">.ai</span></span>
+          <span class="status-pill" id="statusPill"><span class="status-dot" id="statusDot"></span><span id="statusText">connecting</span></span>
+        </div>
+        <div class="topbar-right">
+          <span class="project-chip" id="projectChip" title="Active project">—</span>
+          <button class="ghost-btn" id="addProjectBtn" title="Add project">+ project</button>
+        </div>
+      </header>
 
-        <div class="composer" id="composer">
-          <textarea id="promptInput" rows="1" placeholder="What do you want to build?" autocomplete="off"></textarea>
-          <div class="composer-bar">
-            <div class="composer-left">
-              <button class="chip-btn" id="attachBtn" type="button" title="Attach file">+</button>
-              <button class="chip-btn" id="localBtn" type="button" title="Local mode">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
-                Local
-              </button>
-              <button class="chip-btn" id="editsBtn" type="button" title="Accept edits mode">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-                Accept Edits
-              </button>
+      <!-- ═══ Main ═══ -->
+      <main class="main" id="main">
+        <!-- Empty state -->
+        <div class="empty" id="emptyState">
+          <div class="hero">
+            <svg class="hero-logo" width="44" height="44" viewBox="0 0 32 32" fill="none">
+              <rect width="32" height="32" rx="8" fill="#ff6b1a"/>
+              <path d="M10 20.5c1.2 1.4 3 2.2 5 2.2 2.8 0 4.6-1.4 4.6-3.4 0-4.6-8.8-2.6-8.8-6.9 0-1.9 1.7-3.2 4-3.2 1.8 0 3.4.7 4.5 1.9l-1.4 2c-.8-.9-1.9-1.4-3.1-1.4-1.5 0-2.4.8-2.4 1.9 0 3.9 8.9 2.4 8.9 6.8 0 2.2-1.9 3.7-4.9 3.7-2.3 0-4.2-1-5.4-2.6L10 20.5z" fill="#0a0a0b"/>
+            </svg>
+            <h1 class="hero-title">What should we build?</h1>
+            <p class="hero-sub">An autonomous coding agent that reads, edits and runs your project.</p>
+          </div>
+
+          <div class="composer" id="composer">
+            <textarea id="promptInput" rows="1" placeholder="Describe a task..." autocomplete="off"></textarea>
+            <div class="composer-bar">
+              <div class="composer-left">
+                <button class="tool-chip active" id="agentToggle" title="Agent tools on/off">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z"/></svg>
+                  agent
+                </button>
+                <button class="tool-chip" id="editsBtn" title="Auto-accept edits">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>
+                  auto-edit
+                </button>
+              </div>
+              <div class="composer-right">
+                <span class="model-tag" id="modelLabel" title="Model">qwen3.6-35b</span>
+                <button class="send" id="sendBtn" title="Send">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+                </button>
+              </div>
             </div>
-            <div class="composer-right">
-              <button class="model-select" id="modelSelect" type="button" title="Select model">
-                <span class="model-flame">🔥</span>
-                <span id="modelLabel">Mistral Large 4 High</span>
-              </button>
-              <button class="icon-btn" id="micBtn" type="button" title="Voice input">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 19v3"/></svg>
-              </button>
-              <button class="send-btn" id="sendBtn" type="button" title="Send">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
-              </button>
+          </div>
+
+          <div class="quick" id="quickTasks">
+            <button class="quick-chip" data-q="Explore this project: list the files and summarize the architecture">Explore this project</button>
+            <button class="quick-chip" data-q="Run the test suite and fix any failures">Run tests & fix</button>
+            <button class="quick-chip" data-q="Show git status and summarize recent changes">Recent changes</button>
+            <button class="quick-chip" data-q="Audit my code for security issues">Security audit</button>
+          </div>
+        </div>
+
+        <!-- Chat -->
+        <div class="chat hidden" id="chatView">
+          <div class="messages" id="messages"></div>
+          <div class="composer composer-bottom">
+            <textarea id="promptInput2" rows="1" placeholder="Describe a task..." autocomplete="off"></textarea>
+            <div class="composer-bar">
+              <div class="composer-left">
+                <button class="tool-chip active"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z"/></svg>agent</button>
+              </div>
+              <div class="composer-right">
+                <span class="model-tag">qwen3.6-35b</span>
+                <button class="send" id="sendBtn2" title="Send"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+              </div>
             </div>
           </div>
         </div>
-      </div>
-
-      <!-- Active chat -->
-      <div class="chat-view hidden" id="chatView">
-        <div class="messages" id="messages"></div>
-        <div class="composer composer-docked" id="composerDocked">
-          <textarea id="promptInput2" rows="1" placeholder="What do you want to build?" autocomplete="off"></textarea>
-          <div class="composer-bar">
-            <div class="composer-left">
-              <button class="chip-btn" type="button" title="Attach">+</button>
-              <button class="chip-btn" type="button" title="Local mode">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
-                Local
-              </button>
-              <button class="chip-btn" type="button" title="Accept edits">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-                Accept Edits
-              </button>
-            </div>
-            <div class="composer-right">
-              <button class="model-select" type="button"><span class="model-flame">🔥</span><span>Mistral Large 4 High</span></button>
-              <button class="send-btn" id="sendBtn2" type="button" title="Send">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </main>
+      </main>
+    </div>
   </div>
 
-  <!-- Settings modal -->
-  <div class="modal hidden" id="settingsModal">
-    <div class="modal-card">
-      <div class="modal-head">
+  <!-- Settings -->
+  <div class="overlay hidden" id="settingsModal">
+    <div class="sheet">
+      <div class="sheet-head">
         <h2>Settings</h2>
-        <button class="icon-btn" id="closeSettings" type="button">✕</button>
+        <button class="ghost-btn" id="closeSettings">close</button>
       </div>
-      <div class="modal-body">
+      <div class="sheet-body">
         <label>Ollama endpoint</label>
         <input id="endpointInput" type="url" placeholder="http://localhost:11434" />
         <label>Model</label>
         <input id="modelInput" type="text" placeholder="huihui_ai/qwen3.6-abliterated:35b" />
         <label>Image server URL</label>
         <input id="imageEndpointInput" type="url" placeholder="https://..." />
-        <label>Your name</label>
+        <label>Display name</label>
         <input id="userNameInput" type="text" placeholder="your name" />
       </div>
-      <div class="modal-foot">
-        <button class="btn-ghost" id="testBtn" type="button">Test</button>
-        <button class="btn-solid" id="saveSettings" type="button">Save</button>
+      <div class="sheet-foot">
+        <button class="ghost-btn" id="testBtn">test connection</button>
+        <button class="solid-btn" id="saveSettings">save</button>
       </div>
     </div>
   </div>

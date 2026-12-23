@@ -20,7 +20,8 @@ New-Item -ItemType Directory -Force -Path $INSTALL_DIR | Out-Null
 Copy-Item "$SRC\supa-ai.exe" "$INSTALL_DIR\supa-ai.exe" -Force
 Copy-Item "$SRC\supa-ai-web.exe" "$INSTALL_DIR\supa-ai-web.exe" -Force
 Remove-Item "$INSTALL_DIR\public" -Recurse -Force -ErrorAction SilentlyContinue
-Copy-Item "$SRC\public" "$INSTALL_DIR\public" -Recurse -Force
+New-Item -ItemType Directory -Force -Path "$INSTALL_DIR\public" | Out-Null
+Copy-Item "$SRC\public\*" "$INSTALL_DIR\public" -Recurse -Force
 Copy-Item "$ROOT\README.md" "$INSTALL_DIR\README.md" -Force -ErrorAction SilentlyContinue
 
 # Copy the native desktop app (Electron) if it was built
@@ -28,8 +29,10 @@ $APP_SRC = Join-Path $ROOT "dist\app\SupaAI-win32-x64"
 $APP_DST = Join-Path $INSTALL_DIR "SupaAI-App"
 if (Test-Path "$APP_SRC\SupaAI.exe") {
     Write-Host "    Copying native desktop app (Electron)..." -ForegroundColor Cyan
+    Get-Process SupaAI -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Remove-Item $APP_DST -Recurse -Force -ErrorAction SilentlyContinue
-    Copy-Item $APP_SRC $APP_DST -Recurse -Force
+    New-Item -ItemType Directory -Force -Path $APP_DST | Out-Null
+    Copy-Item "$APP_SRC\*" $APP_DST -Recurse -Force   # copy CONTENTS, not the folder itself
 }
 
 # Add to user PATH
