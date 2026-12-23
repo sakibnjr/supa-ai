@@ -142,28 +142,35 @@ function stage() {
   const APP = "/usr/lib/supa-ai/app";
   const electronSrc = path.join(ROOT, "dist", "app", "supa-ai-linux-x64");
 
-  // collect electron app files (pruned)
-  const walk = (dir, rel) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, e.name);
-      const r = rel ? `${rel}/${e.name}` : e.name;
-      // prune: keep only en-US locale, skip .map files
-      if (e.isDirectory()) {
-        if (rel === "locales" && e.name !== "en-US.pak") continue;
-        walk(full, r);
-      } else {
-        if (e.name.endsWith(".map")) continue;
-        ensureDirs(`${APP}/${rel}`);
-        addFile(`${APP}/${r}`, full, fs.statSync(full).mode & 0o777 | 0o100000);
+  if (!LITE) {
+    // collect electron app files (pruned: en-US locale only, no .map, no LICENSES)
+    const walk = (dir, rel) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name);
+        const r = rel ? `${rel}/${e.name}` : e.name;
+        if (e.isDirectory()) {
+          if (rel === "locales" && e.name !== "en-US.pak") continue;
+          walk(full, r);
+        } else {
+          if (e.name.endsWith(".map")) continue;
+          if (e.name.startsWith("LICENSE")) continue;
+          ensureDirs(`${APP}/${rel}`);
+          addFile(`${APP}/${r}`, full, fs.statSync(full).mode & 0o777 | 0o100000);
+        }
       }
-    }
-  };
-  ensureDirs(APP);
-  walk(electronSrc, "");
+    };
+    ensureDirs(APP);
+    walk(electronSrc, "");
+  }
 
   // /usr/bin wrappers
   ensureDirs("/usr/bin");
-  addText("/usr/bin/supa-ai", `#!/usr/bin/env bash\nexec /usr/lib/supa-ai/app/supa-ai "$@"\n`);
+  if (LITE) {
+    // LITE: TUI is the primary command; web optional. No GUI launcher.
+    addText("/usr/bin/supa-ai", `#!/usr/bin/env bash\nexec node /usr/share/supa-ai/dist/cli.cjs "$@"\n`);
+  } else {
+    addText("/usr/bin/supa-ai", `#!/usr/bin/env bash\nexec /usr/lib/supa-ai/app/supa-ai "$@"\n`);
+  }
   addText("/usr/bin/supa-ai-tui", `#!/usr/bin/env bash\nexec node /usr/share/supa-ai/dist/cli.cjs "$@"\n`);
   addText("/usr/bin/supa-ai-web", `#!/usr/bin/env bash\nexport PORT="\${PORT:-3003}"\nexport ENDPOINT_URL="\${ENDPOINT_URL:-http://localhost:11434}"\nexec node /usr/share/supa-ai/dist/server.cjs\n`);
 
@@ -186,9 +193,10 @@ function stage() {
   if (fs.existsSync(path.join(ROOT, "README.md"))) addFile("/usr/share/supa-ai/README.md", path.join(ROOT, "README.md"), 0o100644);
   if (fs.existsSync(path.join(ROOT, "LICENSE"))) addFile("/usr/share/supa-ai/LICENSE", path.join(ROOT, "LICENSE"), 0o100644);
 
-  // desktop entry + icon
-  ensureDirs("/usr/share/applications");
-  addText("/usr/share/applications/supa-ai.desktop", `[Desktop Entry]
+  // desktop entry + icon (GUI only)
+  if (!LITE) {
+    ensureDirs("/usr/share/applications");
+    addText("/usr/share/applications/supa-ai.desktop", `[Desktop Entry]
 Name=Supa AI
 Comment=Autonomous AI coding agent (native app)
 Exec=/usr/bin/supa-ai
@@ -198,9 +206,10 @@ Categories=Development;Utility;
 Terminal=false
 StartupNotify=true
 `, 0o100644);
-  ensureDirs("/usr/share/icons/hicolor/256x256/apps");
-  const iconSrc = path.join(ROOT, "packaging", "electron", "icon.png");
-  if (fs.existsSync(iconSrc)) addFile("/usr/share/icons/hicolor/256x256/apps/supa-ai.png", iconSrc, 0o100644);
+    ensureDirs("/usr/share/icons/hicolor/256x256/apps");
+    const iconSrc = path.join(ROOT, "packaging", "electron", "icon.png");
+    if (fs.existsSync(iconSrc)) addFile("/usr/share/icons/hicolor/256x256/apps/supa-ai.png", iconSrc, 0o100644);
+  }
 
   // systemd unit
   ensureDirs("/usr/lib/systemd/system");
@@ -246,13 +255,22 @@ WantedBy=multi-user.target
 }
 
 // ---------- Build RPM ----------
+const LITE = process.argv.includes("--lite"); // no Electron GUI — TUI + web only (tiny)
+
 function build() {
   const files = stage();
-  console.log(`==> Staged ${files.length} entries`);
+  console.log(`==> Staged ${files.length} entries (${LITE ? "LITE — no GUI" : "full GUI"})`);
 
   const cpio = cpioNewc(files);
-  const payload = zlib.gzipSync(cpio, { level: 9 });
-  console.log(`==> Payload: cpio ${cpio.length} -> gzip ${payload.length} bytes`);
+  // xz compresses ~2x better than gzip — RPM supports payloadcompressor=xz natively
+  let payload, compressor, pflags;
+  try {
+    execSync(`xz -6 -T0 -c -`, { input: cpio, stdio: ["pipe", "pipe", "inherit"] });
+  } catch { /* fallthrough */ }
+  const xzBin = "xz";
+  payload = execSync(`${xzBin} -9 -T0 -c`, { input: cpio, maxBuffer: 1024 * 1024 * 1024 });
+  compressor = "xz"; pflags = "6";
+  console.log(`==> Payload: cpio ${(cpio.length / 1048576).toFixed(0)}MB -> xz ${(payload.length / 1048576).toFixed(1)}MB`);
 
   // file metadata arrays
   const basenames = [], dirnames = [], dirindexes = [], filemodes = [], filesizes = [], filemtimes = [], filedigests = [];
@@ -295,8 +313,8 @@ function build() {
     { tag: T.REQUIRENAME, type: TYPE.STRING_ARRAY, value: ["ollama", "libgtk-3.so.0()(64bit)", "libnss3.so()(64bit)", "libasound.so.2()(64bit)", "libgbm.so.1()(64bit)"] },
     { tag: T.RPMVERSION, type: TYPE.STRING, value: "4.19.1" },
     { tag: T.PAYLOADFORMAT, type: TYPE.STRING, value: "cpio" },
-    { tag: T.PAYLOADCOMPRESSOR, type: TYPE.STRING, value: "gzip" },
-    { tag: T.PAYLOADFLAGS, type: TYPE.STRING, value: "9" },
+    { tag: T.PAYLOADCOMPRESSOR, type: TYPE.STRING, value: compressor },
+    { tag: T.PAYLOADFLAGS, type: TYPE.STRING, value: pflags },
     { tag: T.FILEDIGESTALGO, type: TYPE.INT32, value: 1 },
     { tag: T.BASENAMES, type: TYPE.STRING_ARRAY, value: basenames },
     { tag: T.DIRNAMES, type: TYPE.STRING_ARRAY, value: dirnames },
@@ -332,11 +350,14 @@ function build() {
   lead.writeInt16BE(5, 78); // sig type HEADERSIG
 
   fs.mkdirSync(path.dirname(RPMFILE), { recursive: true });
+  const outFile = LITE
+    ? path.join(ROOT, "dist", "rpm", `${NAME}-lite-${VERSION}-${RELEASE}.${ARCH}.rpm`)
+    : RPMFILE;
   const rpm = Buffer.concat([lead, sigHeader, mainHeader, payload]);
-  fs.writeFileSync(RPMFILE, rpm);
-  console.log(`\n==> Wrote ${RPMFILE}`);
+  fs.writeFileSync(outFile, rpm);
+  console.log(`\n==> Wrote ${outFile}`);
   console.log(`    size: ${(rpm.length / 1024 / 1024).toFixed(1)} MB, ${files.length} files`);
-  console.log(`\nInstall on Fedora:  sudo dnf install ${path.basename(RPMFILE)}`);
+  console.log(`\nInstall on Fedora:  sudo dnf install ${path.basename(outFile)}`);
 }
 
 // buildHeader with int32-array support
