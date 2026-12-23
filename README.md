@@ -8,26 +8,31 @@ app_port: 7860
 pinned: false
 ---
 
-# Supa AI — Autonomous AI Agent + Coding CLI
+# Supa AI — Standalone TUI Coding Agent
 
-A dual-mode **TypeScript** AI agent: a **web chat UI** (`http://localhost:3003`) and a **terminal coding CLI** (`npm run cli`) — like Codex / Claude Code — powered by Ollama (`huihui_ai/qwen3.6-abliterated:35b`) on local GPU or remote Colab/Kaggle tunnels.
+A **complete standalone terminal app** (Claude Code / Codex style) — full-screen TUI, no browser, no web server, no dependencies. Powered by Ollama (local GPU or remote Kaggle/Colab tunnel).
 
-## Two Ways to Use Supa AI
+> 🌐 A legacy web UI also exists (`npm run dev` → localhost:3003), but the **primary app is the standalone CLI** below.
 
-| Mode | Command | Use Case |
-|------|---------|----------|
-| 🌐 **Web UI** | `npm run dev` or `npm start` | Chat, image gen, web search, security audits, workspace files |
-| 💻 **Coding CLI** | `npm run cli` | Code editing, shell commands, git, tests — operates directly on your project |
-
----
-
-## 💻 Coding CLI (Codex / Claude Code style)
+## 💻 Standalone App (primary)
 
 ```bash
-npm run cli                          # Interactive TUI agent
-node src/cli.ts -p "fix the login bug"  # One-shot prompt
-node src/cli.ts --resume <session-id>   # Resume a saved session
+npm run cli                          # Full-screen TUI agent
+supa-ai                              # Installed binary (RPM/Windows exe)
+node src/cli.ts -p "fix the login bug"  # One-shot prompt (pipeable)
+node src/cli.ts --resume <session-id> # Resume a session
 ```
+
+### TUI Features (Claude Code style)
+
+- **Full-screen alternate-screen TUI** — header, scrollable messages, input box, status bar
+- **Rich markdown rendering** — headers, code blocks with borders, bold/italic/inline-code, lists, tables, blockquotes, links
+- **Live tool visualization** — 🔧 tool starts, ✓/✗ results with duration
+- **Streaming output** — assistant reply renders as tokens arrive
+- **Input history** — ↑/↓ arrows, cursor movement (←/→/Home/End), PageUp/PageDown to scroll
+- **Status bar** — model, permission mode, endpoint, session id, tool count, idle/generating
+- **Inline permission prompts** — type `yes`/`no`/`always` for dangerous tools
+- **Keyboard** — Ctrl+C stop generation (or quit when idle), Ctrl+D quit
 
 ### Slash Commands
 

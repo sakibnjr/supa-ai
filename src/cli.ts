@@ -1,5 +1,8 @@
 #!/usr/bin/env node
-import readline from "node:readline";
+// Supa AI — Standalone TUI Coding Agent (Claude Code style)
+// Full-screen terminal app. No web UI, no browser, no server.
+// Usage: supa-ai  |  supa-ai -p "prompt"  |  supa-ai --resume <id>
+
 import { loadConfig, saveConfig, getConfigPath, type PermissionMode, type SupaConfig } from "./config.ts";
 import { describeMode, clearRememberedApprovals } from "./permissions.ts";
 import { runCodingAgentStream, ALL_TOOLS } from "./coding-agent.ts";
@@ -12,407 +15,232 @@ import {
   type Session,
   type SessionMessage,
 } from "./session.ts";
+import { Tui, ANSI } from "./tui.ts";
+import { renderMarkdown, stripAnsi } from "./markdown.ts";
 import type { AgentStreamEvent } from "./types.ts";
 
-// ---------- ANSI helpers ----------
-const C = {
-  reset: "\x1b[0m",
-  bold: "\x1b[1m",
-  dim: "\x1b[2m",
-  red: "\x1b[31m",
-  green: "\x1b[32m",
-  yellow: "\x1b[33m",
-  blue: "\x1b[34m",
-  magenta: "\x1b[35m",
-  cyan: "\x1b[36m",
-  gray: "\x1b[90m",
-};
-
-function paint(text: string, ...colors: string[]): string {
-  return colors.join("") + text + C.reset;
-}
-
-function stripAnsi(s: string): string {
-  return s.replace(/\x1b\[[0-9;]*m/g, "");
-}
-
-// ---------- CLI state ----------
-interface CliState {
+// ---------- State ----------
+const state: {
   config: SupaConfig;
   session: Session | null;
   isGenerating: boolean;
   abortController: AbortController | null;
-  currentReply: string;
-  currentThinking: string;
-  showThinking: boolean;
-}
-
-const state: CliState = {
+} = {
   config: loadConfig(),
   session: null,
   isGenerating: false,
   abortController: null,
-  currentReply: "",
-  currentThinking: "",
-  showThinking: false,
 };
 
-// ---------- Readline ----------
-const rl = readline.createInterface({
-  input: process.stdin,
-  output: process.stdout,
-  prompt: "",
-});
+let tui: Tui;
 
-function prompt(): string {
+// ---------- Helpers ----------
+function p(text: string, ...codes: string[]): string {
+  return codes.join("") + text + ANSI.reset;
+}
+
+function headerText(): string {
   const mode = state.config.permissionMode;
-  const modeColor = mode === "full" ? C.red : mode === "auto" ? C.yellow : C.green;
-  return paint("supa", C.cyan, C.bold) + paint(" ❯ ", C.gray) + paint(`[${mode}]`, modeColor) + " ";
+  const modeColor = mode === "full" ? ANSI.brightRed : mode === "auto" ? ANSI.brightYellow : ANSI.brightGreen;
+  return `${ANSI.brightCyan}${ANSI.bold} Supa AI ${ANSI.reset}${ANSI.gray}│${ANSI.reset} ${state.config.model} ${ANSI.gray}│${ANSI.reset} ${modeColor}${mode}${ANSI.reset} ${ANSI.gray}│${ANSI.reset} ${state.config.endpoint} ${ANSI.gray}│${ANSI.reset} ${state.session ? state.session.id.slice(0, 8) : "no-session"}`;
 }
 
-function refreshPrompt(): void {
-  rl.setPrompt(prompt());
-  rl.prompt();
+function statusText(): string {
+  const parts = [
+    `${ALL_TOOLS.length} tools`,
+    state.isGenerating ? p("● generating", ANSI.brightYellow) : p("○ idle", ANSI.gray),
+    `cwd: ${state.config.workingDirectory.length > 40 ? "..." + state.config.workingDirectory.slice(-37) : state.config.workingDirectory}`,
+  ];
+  return parts.join(`  ${ANSI.gray}│${ANSI.reset}  `);
 }
 
-// ---------- Banner ----------
-function printBanner(): void {
-  console.log();
-  console.log(paint("  ┌──────────────────────────────────────┐", C.cyan));
-  console.log(paint("  │   ", C.cyan) + paint("SUPA AI", C.bold, C.cyan) + paint(" — Autonomous Coding Agent   │", C.cyan));
-  console.log(paint("  └──────────────────────────────────────┘", C.cyan));
-  console.log();
-  console.log(paint("  Model:    ", C.gray) + state.config.model);
-  console.log(paint("  Endpoint: ", C.gray) + state.config.endpoint);
-  console.log(paint("  Project:  ", C.gray) + state.config.workingDirectory);
-  console.log(paint("  Mode:     ", C.gray) + describeMode(state.config.permissionMode));
-  console.log(paint("  Tools:    ", C.gray) + `${ALL_TOOLS.length} tools loaded`);
-  console.log();
-  console.log(paint("  Type /help for commands, /exit to quit.", C.gray));
-  console.log();
+function refreshChrome(): void {
+  tui.setHeader(headerText());
+  tui.setStatus(statusText());
 }
 
 // ---------- Slash commands ----------
 interface SlashCommand {
   name: string;
   description: string;
-  usage: string;
-  run: (args: string) => Promise<void> | void;
+  run: (args: string) => void;
 }
 
 const commands: SlashCommand[] = [
-  {
-    name: "help",
-    description: "Show all available commands",
-    usage: "/help",
-    run: () => {
-      console.log(paint("\n  Commands:", C.bold));
-      for (const cmd of commands) {
-        console.log(paint(`  /${cmd.name.padEnd(12)}`, C.cyan) + paint(cmd.description, C.gray) + paint(`  ${cmd.usage}`, C.gray));
-      }
-      console.log();
-    },
-  },
-  {
-    name: "clear",
-    description: "Clear the terminal screen",
-    usage: "/clear",
-    run: () => {
-      process.stdout.write("\x1b[2J\x1b[0f");
-    },
-  },
-  {
-    name: "exit",
-    description: "Exit Supa AI",
-    usage: "/exit",
-    run: () => {
-      console.log(paint("\n  Goodbye! 👋\n", C.cyan));
-      process.exit(0);
-    },
-  },
-  {
-    name: "quit",
-    description: "Alias for /exit",
-    usage: "/quit",
-    run: () => {
-      console.log(paint("\n  Goodbye! 👋\n", C.cyan));
-      process.exit(0);
-    },
-  },
-  {
-    name: "model",
-    description: "Show or set the Ollama model",
-    usage: "/model [model-name]",
-    run: (args) => {
-      if (args.trim()) {
-        state.config = saveConfig({ model: args.trim() });
-        console.log(paint(`  Model set to: ${state.config.model}`, C.green));
-      } else {
-        console.log(paint(`  Current model: ${state.config.model}`, C.cyan));
-      }
-    },
-  },
-  {
-    name: "endpoint",
-    description: "Show or set the Ollama endpoint URL",
-    usage: "/endpoint [url]",
-    run: (args) => {
-      if (args.trim()) {
-        state.config = saveConfig({ endpoint: args.trim().replace(/\/+$/, "") });
-        console.log(paint(`  Endpoint set to: ${state.config.endpoint}`, C.green));
-      } else {
-        console.log(paint(`  Current endpoint: ${state.config.endpoint}`, C.cyan));
-      }
-    },
-  },
-  {
-    name: "mode",
-    description: "Set permission mode: read-only, auto, or full",
-    usage: "/mode <read-only|auto|full>",
-    run: (args) => {
-      const mode = args.trim().toLowerCase();
-      if (mode !== "read-only" && mode !== "auto" && mode !== "full") {
-        console.log(paint(`  Invalid mode. Choose: read-only, auto, full`, C.red));
-        return;
-      }
-      clearRememberedApprovals();
-      state.config = saveConfig({ permissionMode: mode as PermissionMode });
-      console.log(paint(`  Permission mode: ${describeMode(mode)}`, C.green));
-    },
-  },
-  {
-    name: "config",
-    description: "Show current configuration",
-    usage: "/config",
-    run: () => {
-      console.log(paint("\n  Current config:", C.bold));
-      console.log(paint(`  Config file:     `, C.gray) + getConfigPath());
-      console.log(paint(`  Endpoint:        `, C.gray) + state.config.endpoint);
-      console.log(paint(`  Model:           `, C.gray) + state.config.model);
-      console.log(paint(`  Permission mode: `, C.gray) + state.config.permissionMode);
-      console.log(paint(`  Working dir:     `, C.gray) + state.config.workingDirectory);
-      console.log(paint(`  Max steps:       `, C.gray) + state.config.maxAgentSteps);
-      console.log(paint(`  Thinking:        `, C.gray) + (state.config.enableThinking ? "on" : "off"));
-      console.log(paint(`  Tools:           `, C.gray) + (state.config.enableTools ? "on" : "off"));
-      console.log();
-    },
-  },
-  {
-    name: "tools",
-    description: "List all available agent tools",
-    usage: "/tools",
-    run: () => {
-      console.log(paint(`\n  ${ALL_TOOLS.length} tools available:`, C.bold));
-      for (const t of ALL_TOOLS) {
-        console.log(paint(`  • ${t.function.name}`, C.cyan) + paint(` — ${t.function.description.slice(0, 80)}`, C.gray));
-      }
-      console.log();
-    },
-  },
-  {
-    name: "think",
-    description: "Toggle thinking/reasoning mode",
-    usage: "/think [on|off]",
-    run: (args) => {
-      const val = args.trim().toLowerCase();
-      const on = val === "on" ? true : val === "off" ? false : !state.config.enableThinking;
-      state.config = saveConfig({ enableThinking: on });
-      state.showThinking = on;
-      console.log(paint(`  Thinking mode: ${on ? "ON" : "OFF"}`, on ? C.green : C.gray));
-    },
-  },
-  {
-    name: "new",
-    description: "Start a new session",
-    usage: "/new [title]",
-    run: (args) => {
-      state.session = createSession(state.config.workingDirectory, args.trim() || undefined);
-      console.log(paint(`\n  New session created: ${state.session.id}`, C.green));
-      console.log(paint(`  Title: ${state.session.title}\n`, C.gray));
-    },
-  },
-  {
-    name: "sessions",
-    description: "List all saved sessions",
-    usage: "/sessions",
-    run: () => {
-      const sessions = listSessions();
-      if (sessions.length === 0) {
-        console.log(paint("\n  No saved sessions.\n", C.gray));
-        return;
-      }
-      console.log(paint(`\n  Sessions (${sessions.length}):`, C.bold));
-      for (const s of sessions.slice(0, 20)) {
-        const active = state.session?.id === s.id ? paint(" (active)", C.green) : "";
-        console.log(paint(`  • ${s.id}`, C.cyan) + paint(` ${s.title}`, C.gray) + active + paint(` — ${s.messages.length} msgs, updated ${s.updatedAt.slice(0, 19)}`, C.gray));
-      }
-      console.log();
-    },
-  },
-  {
-    name: "resume",
-    description: "Resume a session by ID",
-    usage: "/resume <session-id>",
-    run: (args) => {
-      const id = args.trim();
-      if (!id) {
-        console.log(paint("  Usage: /resume <session-id> — use /sessions to list", C.red));
-        return;
-      }
-      const s = loadSession(id);
-      if (!s) {
-        console.log(paint(`  Session not found: ${id}`, C.red));
-        return;
-      }
-      state.session = s;
-      console.log(paint(`\n  Resumed session: ${s.id} — ${s.title}`, C.green));
-      console.log(paint(`  ${s.messages.length} messages restored.\n`, C.gray));
-    },
-  },
-  {
-    name: "forget",
-    description: "Delete a session by ID",
-    usage: "/forget <session-id>",
-    run: (args) => {
-      const id = args.trim();
-      if (!id) {
-        console.log(paint("  Usage: /forget <session-id>", C.red));
-        return;
-      }
-      if (deleteSession(id)) {
-        console.log(paint(`  Deleted session: ${id}`, C.green));
-      } else {
-        console.log(paint(`  Session not found: ${id}`, C.red));
-      }
-    },
-  },
-  {
-    name: "compact",
-    description: "Manually compact conversation history",
-    usage: "/compact",
-    run: () => {
-      if (!state.session || state.session.messages.length === 0) {
-        console.log(paint("  Nothing to compact.", C.gray));
-        return;
-      }
-      console.log(paint(`  History has ${state.session.messages.length} messages — compaction happens automatically during agent runs.`, C.gray));
-    },
-  },
-  {
-    name: "cwd",
-    description: "Show or change the working directory",
-    usage: "/cwd [path]",
-    run: (args) => {
-      if (args.trim()) {
-        const newDir = args.trim();
-        state.config = saveConfig({ workingDirectory: newDir });
-        console.log(paint(`  Working directory: ${newDir}`, C.green));
-      } else {
-        console.log(paint(`  Working directory: ${state.config.workingDirectory}`, C.cyan));
-      }
-    },
-  },
-  {
-    name: "status",
-    description: "Check Ollama endpoint health",
-    usage: "/status",
-    run: async () => {
-      process.stdout.write(paint("  Checking endpoint... ", C.gray));
-      try {
-        const t1 = Date.now();
-        const res = await fetch(`${state.config.endpoint}/api/version`, {
-          signal: AbortSignal.timeout(7000),
-        });
-        const ms = Date.now() - t1;
-        if (res.ok) {
-          const data = (await res.json()) as { version?: string };
-          console.log(paint(`ONLINE`, C.green, C.bold) + paint(` (${ms}ms, Ollama v${data.version || "?"})`, C.gray));
-        } else {
-          console.log(paint(`HTTP ${res.status}`, C.red));
-        }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        console.log(paint(`OFFLINE — ${msg}`, C.red));
-      }
-    },
-  },
-  {
-    name: "version",
-    description: "Show Supa AI version",
-    usage: "/version",
-    run: () => {
-      console.log(paint("\n  Supa AI v2.0.0 — Autonomous Coding Agent\n", C.cyan));
-    },
-  },
+  { name: "help", description: "Show all commands", run: () => {
+    const lines = [p("\n  Commands:", ANSI.bold)];
+    for (const c of commands) {
+      lines.push(`  ${p("/" + c.name, ANSI.brightCyan)}  ${p(c.description, ANSI.gray)}`);
+    }
+    tui.appendLines(lines);
+  }},
+  { name: "clear", description: "Clear messages", run: () => tui.clearMessages() },
+  { name: "exit", description: "Quit", run: () => quit() },
+  { name: "quit", description: "Quit", run: () => quit() },
+  { name: "model", description: "Show/set model — /model <name>", run: (args) => {
+    if (args.trim()) { state.config = saveConfig({ model: args.trim() }); tui.appendLines([p(`  Model → ${state.config.model}`, ANSI.brightGreen)]); }
+    else tui.appendLines([p(`  Model: ${state.config.model}`, ANSI.brightCyan)]);
+    refreshChrome();
+  }},
+  { name: "endpoint", description: "Show/set Ollama endpoint — /endpoint <url>", run: (args) => {
+    if (args.trim()) { state.config = saveConfig({ endpoint: args.trim().replace(/\/+$/, "") }); tui.appendLines([p(`  Endpoint → ${state.config.endpoint}`, ANSI.brightGreen)]); }
+    else tui.appendLines([p(`  Endpoint: ${state.config.endpoint}`, ANSI.brightCyan)]);
+    refreshChrome();
+  }},
+  { name: "mode", description: "Set permission mode — /mode <read-only|auto|full>", run: (args) => {
+    const m = args.trim().toLowerCase();
+    if (!["read-only", "auto", "full"].includes(m)) { tui.appendLines([p("  Usage: /mode <read-only|auto|full>", ANSI.brightRed)]); return; }
+    clearRememberedApprovals();
+    state.config = saveConfig({ permissionMode: m as PermissionMode });
+    tui.appendLines([p(`  Mode → ${describeMode(m as PermissionMode)}`, ANSI.brightGreen)]);
+    refreshChrome();
+  }},
+  { name: "tools", description: "List all agent tools", run: () => {
+    const lines = [p(`\n  ${ALL_TOOLS.length} tools:`, ANSI.bold)];
+    for (const t of ALL_TOOLS) lines.push(`  ${p("• " + t.function.name, ANSI.brightCyan)} ${p(t.function.description.slice(0, 70), ANSI.gray)}`);
+    tui.appendLines(lines);
+  }},
+  { name: "think", description: "Toggle thinking — /think [on|off]", run: (args) => {
+    const v = args.trim().toLowerCase();
+    const on = v === "on" ? true : v === "off" ? false : !state.config.enableThinking;
+    state.config = saveConfig({ enableThinking: on });
+    tui.appendLines([p(`  Thinking: ${on ? "ON" : "OFF"}`, on ? ANSI.brightGreen : ANSI.gray)]);
+  }},
+  { name: "new", description: "New session — /new [title]", run: (args) => {
+    state.session = createSession(state.config.workingDirectory, args.trim() || undefined);
+    tui.appendLines([p(`\n  New session: ${state.session.id} — ${state.session.title}`, ANSI.brightGreen)]);
+    refreshChrome();
+  }},
+  { name: "sessions", description: "List saved sessions", run: () => {
+    const ss = listSessions();
+    if (!ss.length) { tui.appendLines([p("  No saved sessions.", ANSI.gray)]); return; }
+    const lines = [p(`\n  Sessions (${ss.length}):`, ANSI.bold)];
+    for (const s of ss.slice(0, 15)) {
+      const active = state.session?.id === s.id ? p(" ●", ANSI.brightGreen) : "";
+      lines.push(`  ${p("• " + s.id.slice(0, 12), ANSI.brightCyan)} ${p(s.title, ANSI.gray)}${active} ${p(`${s.messages.length} msgs`, ANSI.gray)}`);
+    }
+    tui.appendLines(lines);
+  }},
+  { name: "resume", description: "Resume session — /resume <id>", run: (args) => {
+    const s = loadSession(args.trim());
+    if (!s) { tui.appendLines([p(`  Not found: ${args.trim()}`, ANSI.brightRed)]); return; }
+    state.session = s;
+    tui.appendLines([p(`\n  Resumed: ${s.id} — ${s.title} (${s.messages.length} msgs)`, ANSI.brightGreen)]);
+    refreshChrome();
+  }},
+  { name: "forget", description: "Delete session — /forget <id>", run: (args) => {
+    tui.appendLines([deleteSession(args.trim()) ? p(`  Deleted ${args.trim()}`, ANSI.brightGreen) : p(`  Not found: ${args.trim()}`, ANSI.brightRed)]);
+  }},
+  { name: "config", description: "Show configuration", run: () => {
+    tui.appendLines([
+      p("\n  Configuration:", ANSI.bold),
+      `  ${p("config file:", ANSI.gray)}  ${getConfigPath()}`,
+      `  ${p("endpoint:", ANSI.gray)}     ${state.config.endpoint}`,
+      `  ${p("model:", ANSI.gray)}        ${state.config.model}`,
+      `  ${p("mode:", ANSI.gray)}         ${state.config.permissionMode}`,
+      `  ${p("working dir:", ANSI.gray)}  ${state.config.workingDirectory}`,
+      `  ${p("thinking:", ANSI.gray)}     ${state.config.enableThinking ? "on" : "off"}`,
+      `  ${p("tools:", ANSI.gray)}        ${state.config.enableTools ? "on" : "off"} (${ALL_TOOLS.length})`,
+    ]);
+  }},
+  { name: "cwd", description: "Show/set working dir — /cwd [path]", run: (args) => {
+    if (args.trim()) { state.config = saveConfig({ workingDirectory: args.trim() }); tui.appendLines([p(`  cwd → ${args.trim()}`, ANSI.brightGreen)]); }
+    else tui.appendLines([p(`  cwd: ${state.config.workingDirectory}`, ANSI.brightCyan)]);
+    refreshChrome();
+  }},
+  { name: "status", description: "Check Ollama endpoint health", run: async () => {
+    tui.appendLines([p("  Checking...", ANSI.gray)]);
+    try {
+      const t1 = Date.now();
+      const res = await fetch(`${state.config.endpoint}/api/version`, { signal: AbortSignal.timeout(7000) });
+      const ms = Date.now() - t1;
+      const data = res.ok ? (await res.json()) as { version?: string } : null;
+      tui.appendLines([res.ok ? p(`  ● ONLINE (${ms}ms, Ollama v${data?.version || "?"})`, ANSI.brightGreen) : p(`  HTTP ${res.status}`, ANSI.brightRed)]);
+    } catch (e) {
+      tui.appendLines([p(`  ● OFFLINE — ${e instanceof Error ? e.message : String(e)}`, ANSI.brightRed)]);
+    }
+  }},
+  { name: "version", description: "Show version", run: () => tui.appendLines([p("\n  Supa AI v2.0.0 — standalone TUI coding agent", ANSI.brightCyan)]) },
 ];
 
-// ---------- Permission prompt ----------
+function quit(): void {
+  tui.appendLines([p("\n  Goodbye! 👋", ANSI.brightCyan)]);
+  setTimeout(() => { tui.stop(); process.exit(0); }, 300);
+}
+
+// ---------- Permission prompt (inline in TUI) ----------
 async function askPermission(toolName: string, args: Record<string, unknown>, risk: string, reason: string): Promise<boolean> {
   return new Promise((resolve) => {
-    const riskColor = risk === "dangerous" ? C.red : risk === "caution" ? C.yellow : C.green;
-    console.log();
-    console.log(paint("  ⚠ Permission required", C.bold, riskColor));
-    console.log(paint(`  Tool:   ${toolName}`, C.cyan));
-    console.log(paint(`  Risk:   ${risk} — ${reason}`, riskColor));
-    const argsPreview = JSON.stringify(args).slice(0, 200);
-    console.log(paint(`  Args:   ${argsPreview}${JSON.stringify(args).length > 200 ? "..." : ""}`, C.gray));
-    console.log();
-
-    const askRl = readline.createInterface({ input: process.stdin, output: process.stdout });
-    askRl.question(paint("  Allow? [y]es / [n]o / [a]lways: ", C.yellow), (answer) => {
-      askRl.close();
-      const a = answer.trim().toLowerCase();
-      if (a === "y" || a === "yes" || a === "") {
-        resolve(true);
-      } else if (a === "a" || a === "always") {
-        resolve(true);
-      } else {
-        resolve(false);
-      }
-    });
+    const riskColor = risk === "dangerous" ? ANSI.brightRed : risk === "caution" ? ANSI.brightYellow : ANSI.brightGreen;
+    tui.appendLines([
+      "",
+      p("  ⚠ Permission required", ANSI.bold, riskColor),
+      `  ${p("Tool:", ANSI.gray)}   ${p(toolName, ANSI.brightCyan)}`,
+      `  ${p("Risk:", ANSI.gray)}   ${p(risk, riskColor)} — ${p(reason, ANSI.gray)}`,
+      `  ${p("Args:", ANSI.gray)}   ${p(JSON.stringify(args).slice(0, 150), ANSI.gray)}`,
+      "",
+      p("  Allow? Type: ", ANSI.brightYellow) + p("yes", ANSI.brightGreen) + " / " + p("no", ANSI.brightRed) + " / " + p("always", ANSI.brightCyan) + "  then Enter",
+    ]);
+    pendingPermission = { resolve };
   });
 }
 
-// ---------- Streaming output ----------
-let spinnerFrames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-let spinnerIdx = 0;
-let spinnerInterval: ReturnType<typeof setInterval> | null = null;
+let pendingPermission: { resolve: (v: boolean) => void } | null = null;
 
-function startSpinner(text: string): void {
-  spinnerInterval = setInterval(() => {
-    process.stdout.write(`\r${C.gray}${spinnerFrames[spinnerIdx++ % spinnerFrames.length]} ${text}${C.reset}`);
-  }, 80);
+// ---------- Message rendering ----------
+function renderUserMessage(text: string): string[] {
+  const lines = renderMarkdown(text, { width: tui ? Math.min(tui["width"] || 80, 100) - 4 : 76 });
+  return ["", p("  ┃ USER", ANSI.bold, ANSI.brightBlue), ...lines.map((l) => `  ${l}`)];
 }
 
-function stopSpinner(): void {
-  if (spinnerInterval) {
-    clearInterval(spinnerInterval);
-    spinnerInterval = null;
-    process.stdout.write("\r" + " ".repeat(60) + "\r");
-  }
+function renderAssistantMessage(text: string): string[] {
+  const w = (tui && (tui as unknown as { width: number }).width) || 80;
+  const lines = renderMarkdown(text, { width: Math.min(w - 4, 120) });
+  return [p("  ┃ ASSISTANT", ANSI.bold, ANSI.brightMagenta), ...lines.map((l) => `  ${l}`)];
 }
 
-function renderToolEvent(event: AgentStreamEvent): void {
-  if (event.type === "tool_start") {
-    const argsPreview = JSON.stringify(event.args).slice(0, 100);
-    console.log(paint(`  🔧 ${event.name}`, C.magenta) + paint(` ${argsPreview}${JSON.stringify(event.args).length > 100 ? "..." : ""}`, C.gray));
-  } else if (event.type === "tool_progress") {
-    process.stdout.write(`\r  ${paint("⏳", C.yellow)} ${event.name}: ${event.percent}% ${event.stage}   `);
-  } else if (event.type === "tool_end") {
-    stopSpinner();
-    const icon = event.ok ? paint("✓", C.green) : paint("✗", C.red);
-    console.log(`  ${icon} ${event.name} ${paint(`(${event.durationMs}ms)`, C.gray)}`);
-    if (!event.ok) {
-      console.log(paint(`    ${stripAnsi(event.output).slice(0, 300)}`, C.red));
-    }
+function renderToolStart(name: string, args: Record<string, unknown>): string[] {
+  const preview = JSON.stringify(args).slice(0, 120);
+  return [p(`  🔧 ${name}`, ANSI.brightMagenta) + p(` ${preview}${JSON.stringify(args).length > 120 ? "..." : ""}`, ANSI.gray)];
+}
+
+function renderToolEnd(name: string, ok: boolean, durationMs: number, output: string): string[] {
+  const icon = ok ? p("✓", ANSI.brightGreen) : p("✗", ANSI.brightRed);
+  const lines = [`  ${icon} ${p(name, ANSI.brightCyan)} ${p(`(${durationMs}ms)`, ANSI.gray)}`];
+  if (!ok) {
+    const errLines = stripAnsi(output).split("\n").slice(0, 5);
+    for (const el of errLines) lines.push(p(`    ${el.slice(0, 100)}`, ANSI.brightRed));
   }
+  return lines;
 }
 
 // ---------- Send message ----------
 async function sendMessage(text: string): Promise<void> {
   if (state.isGenerating) {
-    console.log(paint("  Already generating. Wait or press Ctrl+C to stop.", C.yellow));
+    tui.appendLines([p("  Already generating. Ctrl+C to stop.", ANSI.brightYellow)]);
     return;
+  }
+
+  // Handle slash commands
+  if (text.startsWith("/")) {
+    const parts = text.slice(1).split(/\s+/);
+    const cmd = commands.find((c) => c.name === parts[0].toLowerCase());
+    if (cmd) {
+      // Check for pending permission answer
+      if (pendingPermission && ["yes", "y", "no", "n", "always", "a"].includes(parts[0].toLowerCase())) {
+        const ans = parts[0].toLowerCase();
+        const approved = ans === "yes" || ans === "y" || ans === "always" || ans === "a";
+        pendingPermission.resolve(approved);
+        pendingPermission = null;
+        tui.appendLines([p(`  → ${approved ? "allowed" : "denied"}`, approved ? ANSI.brightGreen : ANSI.brightRed)]);
+        return;
+      }
+      cmd.run(parts.slice(1).join(" "));
+      return;
+    } else {
+      tui.appendLines([p(`  Unknown command: ${text}. Type /help`, ANSI.brightRed)]);
+      return;
+    }
   }
 
   if (!state.session) {
@@ -421,58 +249,49 @@ async function sendMessage(text: string): Promise<void> {
 
   state.isGenerating = true;
   state.abortController = new AbortController();
-  state.currentReply = "";
-  state.currentThinking = "";
+  refreshChrome();
 
-  // Save user message
-  const userMsg: SessionMessage = { role: "user", content: text, timestamp: new Date().toISOString() };
-  addMessage(state.session, userMsg);
+  addMessage(state.session, { role: "user", content: text, timestamp: new Date().toISOString() });
+  tui.appendLines(renderUserMessage(text));
 
-  console.log();
-  startSpinner("Thinking...");
-
+  // Streaming assistant placeholder
+  let streamedLines: string[] = [];
   let fullReply = "";
   let toolCount = 0;
+
+  const flushStream = (): void => {
+    if (fullReply) {
+      const rendered = renderAssistantMessage(fullReply);
+      tui.appendLines(rendered);
+    }
+  };
 
   const emit = (event: AgentStreamEvent): void => {
     switch (event.type) {
       case "tool_start":
+        tui.appendLines(renderToolStart(event.name, event.args));
+        break;
       case "tool_progress":
+        // Could update a progress line — keep simple
+        break;
       case "tool_end":
-        stopSpinner();
-        renderToolEvent(event);
-        if (event.type === "tool_end") startSpinner("Thinking...");
+        tui.appendLines(renderToolEnd(event.name, event.ok, event.durationMs, event.output));
         break;
       case "delta":
-        stopSpinner();
-        if (event.reply && event.reply !== state.currentReply) {
-          // Print only the new delta portion
-          const newPart = event.reply.slice(state.currentReply.length);
-          if (newPart) process.stdout.write(newPart);
-          state.currentReply = event.reply;
-        }
-        if (event.thinking && state.showThinking && event.thinking !== state.currentThinking) {
-          const newPart = event.thinking.slice(state.currentThinking.length);
-          if (newPart) process.stdout.write(paint(newPart, C.gray));
-          state.currentThinking = event.thinking;
-        }
+        fullReply = event.reply;
         break;
       case "done":
-        stopSpinner();
         fullReply = event.reply;
         toolCount = event.toolCount;
-        console.log(); // newline after streaming
-        if (!fullReply.trim()) {
-          console.log(paint("  (no reply)", C.gray));
-        }
+        flushStream();
         break;
       case "error":
-        stopSpinner();
-        console.log(paint(`\n  Error: ${event.error}`, C.red));
+        tui.appendLines([p(`\n  Error: ${event.error}`, ANSI.brightRed)]);
         break;
     }
   };
 
+  tui.startSpinner("thinking");
   try {
     await runCodingAgentStream(
       text,
@@ -481,101 +300,210 @@ async function sendMessage(text: string): Promise<void> {
       {
         permissionMode: state.config.permissionMode,
         enableThinking: state.config.enableThinking,
-        history: state.session.messages.slice(0, -1), // exclude the just-added user msg
+        history: state.session.messages.slice(0, -1),
         compactThreshold: state.config.compactThreshold,
         onPermissionRequest: askPermission,
       },
       emit,
       state.abortController.signal
     );
-
-    // Save assistant reply to session
     if (fullReply.trim() || toolCount > 0) {
-      const assistantMsg: SessionMessage = {
+      addMessage(state.session, {
         role: "assistant",
         content: fullReply || "(tool calls only)",
         timestamp: new Date().toISOString(),
         toolCalls: toolCount,
-      };
-      addMessage(state.session, assistantMsg);
+      });
     }
   } catch (err) {
-    stopSpinner();
     if (err instanceof Error && err.name === "AbortError") {
-      console.log(paint("\n  Stopped.", C.yellow));
+      tui.appendLines([p("\n  Stopped.", ANSI.brightYellow)]);
     } else {
-      console.log(paint(`\n  Error: ${err instanceof Error ? err.message : String(err)}`, C.red));
+      tui.appendLines([p(`\n  Error: ${err instanceof Error ? err.message : String(err)}`, ANSI.brightRed)]);
     }
   } finally {
+    tui.stopSpinner();
     state.isGenerating = false;
     state.abortController = null;
-    console.log();
+    refreshChrome();
+    tui.appendLines([""]);
   }
 }
 
-// ---------- Main loop ----------
-async function main(): Promise<void> {
-  printBanner();
+// ---------- Non-TTY fallback (piped stdin / CI / one-shot) ----------
+async function runNonTty(args: string[], promptIdx: number): Promise<void> {
+  const readline = await import("node:readline");
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 
-  // Handle CLI args
+  console.log(`Supa AI v2.0.0 — ${state.config.model} @ ${state.config.endpoint} [${state.config.permissionMode}] — ${ALL_TOOLS.length} tools`);
+  console.log("Type /help for commands, /exit to quit.\n");
+
+  const ask = (): Promise<void> => new Promise((resolve) => {
+    rl.question("supa ❯ ", async (line) => {
+      const text = line.trim();
+      if (text === "/exit" || text === "/quit") { rl.close(); process.exit(0); }
+      if (text) await sendMessageNonTty(text);
+      resolve();
+    });
+  });
+
+  // One-shot mode
+  if (promptIdx !== -1 && args[promptIdx + 1]) {
+    const oneShot = args.slice(promptIdx + 1).join(" ");
+    await sendMessageNonTty(oneShot);
+    if (state.session) {
+      const last = state.session.messages[state.session.messages.length - 1];
+      if (last?.role === "assistant") process.stdout.write("\n" + stripAnsi(last.content) + "\n");
+    }
+    process.exit(0);
+  }
+
+  // Interactive piped mode
+  rl.on("line", async (line) => {
+    const text = line.trim();
+    if (!text) return;
+    if (text === "/exit" || text === "/quit") { rl.close(); process.exit(0); }
+    await sendMessageNonTty(text);
+    rl.prompt();
+  });
+  rl.prompt();
+}
+
+async function sendMessageNonTty(text: string): Promise<void> {
+  if (text.startsWith("/")) {
+    const parts = text.slice(1).split(/\s+/);
+    const cmd = commands.find((c) => c.name === parts[0].toLowerCase());
+    if (cmd) {
+      // Redirect tui calls to console in non-TTY mode
+      const fakeTui = { appendLines: (l: string[]) => l.forEach((x) => console.log(stripAnsi(x))), clearMessages: () => {} };
+      const saved = tui;
+      (globalThis as unknown as { __tui: unknown }).__tui = fakeTui;
+      tui = fakeTui as unknown as Tui;
+      try { cmd.run(parts.slice(1).join(" ")); } finally { tui = saved; }
+    } else {
+      console.log(`Unknown command: ${text}`);
+    }
+    return;
+  }
+  if (state.isGenerating) { console.log("Already generating..."); return; }
+  if (!state.session) state.session = createSession(state.config.workingDirectory);
+  state.isGenerating = true;
+  state.abortController = new AbortController();
+  addMessage(state.session, { role: "user", content: text, timestamp: new Date().toISOString() });
+  console.log(`\n> ${text}\n`);
+
+  let fullReply = "";
+  let toolCount = 0;
+  const emit = (event: AgentStreamEvent): void => {
+    if (event.type === "tool_start") console.log(`  🔧 ${event.name} ${JSON.stringify(event.args).slice(0, 80)}`);
+    else if (event.type === "tool_end") console.log(`  ${event.ok ? "✓" : "✗"} ${event.name} (${event.durationMs}ms)`);
+    else if (event.type === "delta") fullReply = event.reply;
+    else if (event.type === "done") { fullReply = event.reply; toolCount = event.toolCount; }
+    else if (event.type === "error") console.error(`  Error: ${event.error}`);
+  };
+
+  try {
+    await runCodingAgentStream(text, state.config.endpoint, state.config.model, {
+      permissionMode: state.config.permissionMode,
+      enableThinking: state.config.enableThinking,
+      history: state.session.messages.slice(0, -1),
+      compactThreshold: state.config.compactThreshold,
+      onPermissionRequest: async (name, args, risk, reason) => {
+        if (risk === "safe") return true;
+        if (state.config.permissionMode === "full") return true;
+        if (state.config.permissionMode === "read-only" && risk !== "safe") return false;
+        if (state.config.permissionMode === "auto" && risk === "dangerous") {
+          console.log(`\n  ⚠ Allow ${name}? [y/N]: `);
+          return await new Promise((res) => {
+            process.stdin.once("data", (d) => res(d.toString().trim().toLowerCase().startsWith("y")));
+          });
+        }
+        return true;
+      },
+    }, emit, state.abortController.signal);
+    if (fullReply.trim()) {
+      console.log("\n" + stripAnsi(fullReply) + "\n");
+      addMessage(state.session, { role: "assistant", content: fullReply, timestamp: new Date().toISOString(), toolCalls: toolCount });
+    }
+  } catch (err) {
+    console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    state.isGenerating = false;
+    state.abortController = null;
+  }
+}
+
+// ---------- Main ----------
+async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const promptIdx = args.indexOf("-p");
   const resumeIdx = args.indexOf("--resume");
 
   if (resumeIdx !== -1 && args[resumeIdx + 1]) {
     const s = loadSession(args[resumeIdx + 1]);
-    if (s) {
-      state.session = s;
-      console.log(paint(`  Resumed session: ${s.id} — ${s.title}\n`, C.green));
-    }
+    if (s) state.session = s;
+  } else if (!state.session) {
+    state.session = createSession(state.config.workingDirectory);
   }
 
-  refreshPrompt();
+  // Non-TTY fallback (piped stdin, CI, one-shot): simple line-based mode
+  const isTTY = process.stdin.isTTY && process.stdout.isTTY;
+  if (!isTTY) {
+    await runNonTty(args, promptIdx);
+    return;
+  }
 
-  rl.on("line", async (line: string) => {
-    const trimmed = line.trim();
-    if (!trimmed) {
-      refreshPrompt();
-      return;
-    }
-
-    if (trimmed.startsWith("/")) {
-      const parts = trimmed.slice(1).split(/\s+/);
-      const cmdName = parts[0].toLowerCase();
-      const cmdArgs = parts.slice(1).join(" ");
-      const cmd = commands.find((c) => c.name === cmdName);
-      if (cmd) {
-        await cmd.run(cmdArgs);
+  tui = new Tui({
+    onSubmit: (text) => { void sendMessage(text); },
+    onInterrupt: () => {
+      if (state.isGenerating && state.abortController) {
+        state.abortController.abort();
+        tui.appendLines([p("\n  Stopping...", ANSI.brightYellow)]);
       } else {
-        console.log(paint(`  Unknown command: /${cmdName}. Type /help for available commands.`, C.red));
+        quit();
       }
-      refreshPrompt();
-      return;
-    }
-
-    await sendMessage(trimmed);
-    refreshPrompt();
+    },
+    onQuit: () => quit(),
   });
 
-  rl.on("SIGINT", () => {
-    if (state.isGenerating && state.abortController) {
-      state.abortController.abort();
-      console.log(paint("\n  Stopping generation...", C.yellow));
-    } else {
-      console.log(paint("\n  Goodbye! 👋\n", C.cyan));
-      process.exit(0);
-    }
-  });
+  tui.start();
+  refreshChrome();
+  tui.setPlaceholder("Ask Supa AI anything... (/help for commands)");
 
-  // Handle -p flag for one-shot prompt
+  // Welcome
+  const w = process.stdout.columns || 80;
+  tui.appendLines([
+    p("  ┌─────────────────────────────────────────────┐", ANSI.brightCyan),
+    p("  │  " + p("SUPA AI", ANSI.bold, ANSI.brightCyan) + p(" — Standalone Coding Agent", ANSI.gray) + "   │", ANSI.brightCyan),
+    p("  └─────────────────────────────────────────────┘", ANSI.brightCyan),
+    "",
+    `  ${p("Model:", ANSI.gray)}    ${state.config.model}`,
+    `  ${p("Endpoint:", ANSI.gray)} ${state.config.endpoint}`,
+    `  ${p("Project:", ANSI.gray)}  ${state.config.workingDirectory}`,
+    `  ${p("Mode:", ANSI.gray)}     ${describeMode(state.config.permissionMode)}`,
+    `  ${p("Tools:", ANSI.gray)}    ${ALL_TOOLS.length} loaded`,
+    "",
+    p("  Type /help for commands. Ctrl+C stop, Ctrl+D quit.", ANSI.gray),
+    "",
+  ]);
+
+  // One-shot prompt mode
   if (promptIdx !== -1 && args[promptIdx + 1]) {
     const oneShot = args.slice(promptIdx + 1).join(" ");
     await sendMessage(oneShot);
+    tui.stop();
+    // Print final reply to stdout for piping
+    if (state.session) {
+      const last = state.session.messages[state.session.messages.length - 1];
+      if (last && last.role === "assistant") {
+        process.stdout.write("\n" + stripAnsi(last.content) + "\n");
+      }
+    }
     process.exit(0);
   }
 }
 
 main().catch((err) => {
-  console.error(paint(`Fatal error: ${err instanceof Error ? err.message : String(err)}`, C.red));
+  console.error(`Fatal: ${err instanceof Error ? err.message : String(err)}`);
   process.exit(1);
 });
