@@ -20,6 +20,16 @@ execSync("npm run build:cli:cjs", { cwd: ROOT, stdio: "inherit" });
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
+// Copy web UI static assets next to the EXEs so the server can serve them
+// (SEA bundles only JS; index.html/styles.css/app.js are read from disk at runtime)
+const publicSrc = path.join(ROOT, "dist", "public");
+const publicDst = path.join(OUT_DIR, "public");
+if (fs.existsSync(publicSrc)) {
+  fs.rmSync(publicDst, { recursive: true, force: true });
+  fs.cpSync(publicSrc, publicDst, { recursive: true });
+  console.log("==> Copied dist/public -> dist/windows/public");
+}
+
 function buildSEA(entryFile, outExe) {
   const seaConfigPath = path.join(OUT_DIR, `sea-config-${path.basename(outExe, ".exe")}.json`);
   const blobPath = path.join(OUT_DIR, `sea-${path.basename(outExe, ".exe")}.blob`);
@@ -54,11 +64,14 @@ function buildSEA(entryFile, outExe) {
 // CLI exe — use CJS bundle for SEA compatibility
 buildSEA(path.join(ROOT, "dist", "cli.cjs"), "supa-ai.exe");
 
-// Web UI exe — point SEA directly at the CJS server bundle with a PORT default banner
+// Web UI exe — point SEA directly at the CJS server bundle with local defaults
 const webEntry = path.join(OUT_DIR, "web-entry.cjs");
 fs.writeFileSync(
   webEntry,
-  `process.env.PORT = process.env.PORT || "3003";\nrequire("../server.cjs");\n`
+  `// Default to LOCAL Ollama for the Windows desktop app (override with env vars)\n` +
+  `process.env.PORT = process.env.PORT || "3003";\n` +
+  `if (!process.env.ENDPOINT_URL) process.env.ENDPOINT_URL = "http://localhost:11434";\n` +
+  `require("../server.cjs");\n`
 );
 // Bundle the web entry + server into one CJS file for SEA
 const webBundle = path.join(OUT_DIR, "web-bundle.cjs");

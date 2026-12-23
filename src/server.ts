@@ -31,9 +31,13 @@ const CURRENT_FILE: string =
     ? fileURLToPath(import.meta.url)
     : (globalThis as { __filename?: string }).__filename || process.argv[1] || "";
 const DIST_PUBLIC_DIR = path.resolve(path.dirname(CURRENT_FILE), "public");
-const PUBLIC_DIR = fs.existsSync(path.join(DIST_PUBLIC_DIR, "index.html"))
-  ? DIST_PUBLIC_DIR
-  : path.resolve(process.cwd(), "public");
+// Robust public dir resolution: next to exe/bundle → dist/public → cwd/public → project-root/public
+const PUBLIC_DIR = [
+  DIST_PUBLIC_DIR,
+  path.resolve(path.dirname(CURRENT_FILE), "..", "public"),
+  path.resolve(process.cwd(), "public"),
+  path.resolve(process.cwd(), "dist", "public"),
+].find((d) => fs.existsSync(path.join(d, "index.html"))) || DIST_PUBLIC_DIR;
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
