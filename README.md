@@ -161,8 +161,9 @@ npm run cli
 ## Deployment
 
 - **GitHub:** https://github.com/sakibnjr/supa-ai.git
-- **Heroku:** https://supa-ai-sakib-67a60636004e.herokuapp.com/ (`npm start` → `dist/server.mjs`)
-- **Kaggle GPU Notebook (T4 x2):** Ollama + image gen backend via Cloudflare tunnel
+- **Heroku:** https://supa-ai-sakib-67a60636004e.herokuapp.com/ — see Heroku Deploy section above
+- **Kaggle GPU Notebook (T4 x2):** https://www.kaggle.com/code/sakibnjr/notebookcfc90040c9/edit — see Kaggle/Colab section above
+- **Docker:** `docker build -t supa-ai . && docker run -p 3003:3003 supa-ai`
 
 ### 🐧 Fedora / RPM Package
 
@@ -207,3 +208,84 @@ sudo ./packaging/install-local.sh
 | `ENDPOINT_URL` | Colab tunnel | Ollama endpoint for web UI |
 | `IMAGE_ENDPOINT_URL` | Colab tunnel | Image gen server URL |
 | `OLLAMA_MODEL` | `huihui_ai/qwen3.6-abliterated:35b` | Model name |
+| `HOST` | `127.0.0.1` (or `0.0.0.0` if PORT set) | Bind address |
+| `COLAB_COMPUTE_UNITS` | `0` | CU balance for telemetry display |
+
+**Sob env optional** — default value diyei kaj kore. Kono env set na korle local Ollama (`localhost:11434`) use hoy.
+
+---
+
+## ☁️ Kaggle / Colab GPU Backend (Cloudflare Tunnel)
+
+Jodi local GPU na thake, Kaggle/Colab e Ollama run kore public tunnel diye use koro:
+
+### Kaggle Notebook e:
+```python
+# 1. Ollama install + model pull
+!curl -fsSL https://ollama.com/install.sh | sh
+!ollama pull huihui_ai/qwen3.6-abliterated:35b
+!nohup ollama serve &
+
+# 2. Cloudflare tunnel (cloudflared)
+!wget https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+!chmod +x cloudflared-linux-amd64
+!nohup ./cloudflared-linux-amd64 tunnel --url http://localhost:11434 --no-autoupdate > /tmp/tunnel.log 2>&1 &
+
+# 3. Tunnel URL dekho
+!grep -o 'https://.*\.trycloudflare\.com' /tmp/tunnel.log | head -1
+```
+
+### Ei URL ta use koro:
+
+**Web UI te:** Settings (⚙️ bottom-left) → paste koro `OLLAMA_TUNNEL_URL` + `IMAGE_TUNNEL_URL` → Save → Test
+
+**CLI te:** 
+```bash
+supa-ai
+/endpoint https://xxxx.trycloudflare.com
+/model huihui_ai/qwen3.6-abliterated:35b
+```
+
+**Heroku config vars:**
+```bash
+heroku config:set ENDPOINT_URL=https://xxxx.trycloudflare.com -a supa-ai-sakib
+heroku config:set IMAGE_ENDPOINT_URL=https://yyyy.trycloudflare.com -a supa-ai-sakib
+```
+
+> ⚠️ Kaggle session restart korle **notun tunnel URL** generate hoy — abar set korte hobe. Ei jonno AGENTS.md teo likha ache.
+
+---
+
+## 🐳 Docker
+
+```bash
+# Build
+docker build -t supa-ai .
+
+# Run web UI
+docker run -p 3003:3003 -e ENDPOINT_URL=https://xxxx.trycloudflare.com supa-ai
+
+# Run CLI (interactive)
+docker run -it --rm supa-ai node /app/dist/cli.mjs
+```
+
+---
+
+## 🚀 Heroku Deploy
+
+```bash
+# Login + create app (one-time)
+heroku login
+heroku create supa-ai-sakib
+
+# Set backend URLs (after Kaggle tunnel is up)
+heroku config:set ENDPOINT_URL=https://xxxx.trycloudflare.com
+heroku config:set IMAGE_ENDPOINT_URL=https://yyyy.trycloudflare.com
+heroku config:set OLLAMA_MODEL=huihui_ai/qwen3.6-abliterated:35b
+
+# Deploy
+git push heroku main
+
+# Open
+heroku open
+```
