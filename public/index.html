@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>supa.ai</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <div class="app">
-    <!-- ═══ Slim sidebar — supa.ai original ═══ -->
+    <!-- ═══ Far-left slim rail ═══ -->
     <aside class="rail">
       <div class="rail-logo" title="supa.ai">
         <svg width="26" height="26" viewBox="0 0 32 32" fill="none">
@@ -19,10 +19,15 @@
         </svg>
       </div>
 
-      <button class="rail-btn primary" id="newSessionBtn" title="New chat">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+      <button class="rail-btn primary" id="newSessionBtn" title="New chat (Ctrl+N)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
       </button>
 
+      <button class="rail-btn" id="toggleSidebarBtn" title="Toggle sidebar (Ctrl+B)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18"/></svg>
+      </button>
+
+      <div class="rail-divider"></div>
       <div class="rail-section" id="projectList"></div>
 
       <div class="rail-spacer"></div>
@@ -31,21 +36,73 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </button>
 
-      <div class="rail-user" id="userBar" title="Profile">
+      <div class="rail-user" id="userBar" title="Profile & Settings">
         <div class="avatar" id="avatar">S</div>
       </div>
     </aside>
 
-    <!-- ═══ Project strip (thin, above main) ═══ -->
+    <!-- ═══ Collapsible Sidebar (workspace + access mode + chats) ═══ -->
+    <aside class="sidebar" id="sidebar">
+      <div class="side-block">
+        <div class="side-label">
+          <span>WORKSPACE</span>
+          <button class="side-mini-btn" id="addProjectBtn2" title="Add or switch folder">+ folder</button>
+        </div>
+        <div class="workspace-card" id="workspaceCard" title="Active project folder">
+          <div class="ws-icon">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          </div>
+          <div class="ws-info">
+            <div class="ws-name" id="wsName">No project</div>
+            <div class="ws-path" id="wsPath">Click + folder to pick a directory</div>
+          </div>
+        </div>
+        <div class="project-items" id="projectItems"></div>
+      </div>
+
+      <div class="side-block">
+        <div class="side-label"><span>ACCESS MODE</span></div>
+        <div class="mode-seg" id="sidebarModeSeg">
+          <button class="mode-btn" data-mode="read-only" title="Only read files and inspect — edits & shell require approval">Read</button>
+          <button class="mode-btn" data-mode="auto" title="Auto-approve safe/caution edits, ask before dangerous commands">Auto</button>
+          <button class="mode-btn danger" data-mode="full" title="Full access: run shell, edit, delete & git without asking">Full</button>
+        </div>
+        <div class="mode-desc" id="modeDesc">Auto-approves edits; asks before dangerous commands.</div>
+      </div>
+
+      <div class="side-block side-chats">
+        <div class="side-label">
+          <span>CHATS</span>
+          <button class="side-mini-btn" id="newChatSideBtn" title="New chat">+ new</button>
+        </div>
+        <div class="chat-list" id="chatList"></div>
+      </div>
+    </aside>
+
+    <!-- ═══ Main wrap ═══ -->
     <div class="main-wrap">
       <header class="topbar">
         <div class="topbar-left">
           <span class="wordmark">supa<span class="wordmark-dim">.ai</span></span>
-          <span class="status-pill" id="statusPill"><span class="status-dot" id="statusDot"></span><span id="statusText">connecting</span></span>
+          <button class="status-pill" id="statusPill" title="Click to re-check connection">
+            <span class="status-dot" id="statusDot"></span>
+            <span id="statusText">connecting</span>
+          </button>
         </div>
+
         <div class="topbar-right">
-          <span class="project-chip" id="projectChip" title="Active project">—</span>
-          <button class="ghost-btn" id="addProjectBtn" title="Add project">+ project</button>
+          <button class="project-pill" id="projectChipBtn" title="Click to switch project folder">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            <span id="projectChip">no project</span>
+            <span class="project-path-mini" id="projectPathMini"></span>
+          </button>
+
+          <button class="access-badge auto" id="accessBadge" title="Click to cycle access mode (Read / Auto / Full)">
+            <span class="access-dot"></span>
+            <span id="accessBadgeText">Auto</span>
+          </button>
+
+          <button class="ghost-btn" id="addProjectBtn" title="Open another project folder">+ folder</button>
         </div>
       </header>
 
@@ -59,25 +116,26 @@
               <path d="M10 20.5c1.2 1.4 3 2.2 5 2.2 2.8 0 4.6-1.4 4.6-3.4 0-4.6-8.8-2.6-8.8-6.9 0-1.9 1.7-3.2 4-3.2 1.8 0 3.4.7 4.5 1.9l-1.4 2c-.8-.9-1.9-1.4-3.1-1.4-1.5 0-2.4.8-2.4 1.9 0 3.9 8.9 2.4 8.9 6.8 0 2.2-1.9 3.7-4.9 3.7-2.3 0-4.2-1-5.4-2.6L10 20.5z" fill="#0a0a0b"/>
             </svg>
             <h1 class="hero-title">What should we build?</h1>
-            <p class="hero-sub">An autonomous coding agent that reads, edits and runs your project.</p>
+            <p class="hero-sub">Working inside <code class="hero-folder" id="heroFolder">no project selected</code></p>
           </div>
 
           <div class="composer" id="composer">
-            <textarea id="promptInput" rows="1" placeholder="Describe a task..." autocomplete="off"></textarea>
+            <textarea id="promptInput" rows="1" placeholder="Describe a task... (Enter to send, Shift+Enter for newline)" autocomplete="off"></textarea>
             <div class="composer-bar">
               <div class="composer-left">
-                <button class="tool-chip active" id="agentToggle" title="Agent tools on/off">
+                <button class="tool-chip active" id="agentToggle" title="Toggle 37 coding/web tools">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z"/></svg>
-                  agent
+                  <span>agent</span>
                 </button>
-                <button class="tool-chip" id="editsBtn" title="Auto-accept edits">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>
-                  auto-edit
-                </button>
+                <select class="mode-select" id="modeSelect" title="Permission mode">
+                  <option value="read-only">Read only</option>
+                  <option value="auto" selected>Auto edit</option>
+                  <option value="full">Full access</option>
+                </select>
               </div>
               <div class="composer-right">
-                <span class="model-tag" id="modelLabel" title="Model">qwen3.6-35b</span>
-                <button class="send" id="sendBtn" title="Send">
+                <span class="model-tag" id="modelLabel" title="Active model">qwen3.6-35b</span>
+                <button class="send" id="sendBtn" title="Send (Enter)">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
                 </button>
               </div>
@@ -86,24 +144,44 @@
 
           <div class="quick" id="quickTasks">
             <button class="quick-chip" data-q="Explore this project: list the files and summarize the architecture">Explore this project</button>
-            <button class="quick-chip" data-q="Run the test suite and fix any failures">Run tests & fix</button>
+            <button class="quick-chip" data-q="Run the test suite and fix any failures">Run tests &amp; fix</button>
             <button class="quick-chip" data-q="Show git status and summarize recent changes">Recent changes</button>
             <button class="quick-chip" data-q="Audit my code for security issues">Security audit</button>
           </div>
         </div>
 
-        <!-- Chat -->
+        <!-- Chat view -->
         <div class="chat hidden" id="chatView">
+          <div class="chat-context-bar">
+            <span class="ctx-item">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              <span id="chatFolderPath">no project</span>
+            </span>
+            <span class="ctx-sep">•</span>
+            <span class="ctx-item" id="chatModeLabel">Auto edit</span>
+          </div>
+
           <div class="messages" id="messages"></div>
+
           <div class="composer composer-bottom">
-            <textarea id="promptInput2" rows="1" placeholder="Describe a task..." autocomplete="off"></textarea>
+            <textarea id="promptInput2" rows="1" placeholder="Follow up or describe the next task..." autocomplete="off"></textarea>
             <div class="composer-bar">
               <div class="composer-left">
-                <button class="tool-chip active"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z"/></svg>agent</button>
+                <button class="tool-chip active" id="agentToggle2" title="Toggle 37 coding/web tools">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z"/></svg>
+                  <span>agent</span>
+                </button>
+                <select class="mode-select" id="modeSelect2" title="Permission mode">
+                  <option value="read-only">Read only</option>
+                  <option value="auto" selected>Auto edit</option>
+                  <option value="full">Full access</option>
+                </select>
               </div>
               <div class="composer-right">
-                <span class="model-tag">qwen3.6-35b</span>
-                <button class="send" id="sendBtn2" title="Send"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+                <span class="model-tag" id="modelLabel2">qwen3.6-35b</span>
+                <button class="send" id="sendBtn2" title="Send (Enter)">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+                </button>
               </div>
             </div>
           </div>
@@ -112,7 +190,7 @@
     </div>
   </div>
 
-  <!-- Settings -->
+  <!-- Settings Modal -->
   <div class="overlay hidden" id="settingsModal">
     <div class="sheet">
       <div class="sheet-head">
@@ -121,13 +199,20 @@
       </div>
       <div class="sheet-body">
         <label>Ollama endpoint</label>
-        <input id="endpointInput" type="url" placeholder="http://localhost:11434" />
+        <input id="endpointInput" type="url" placeholder="https://....trycloudflare.com" />
         <label>Model</label>
         <input id="modelInput" type="text" placeholder="huihui_ai/qwen3.6-abliterated:35b" />
         <label>Image server URL</label>
-        <input id="imageEndpointInput" type="url" placeholder="https://..." />
+        <input id="imageEndpointInput" type="url" placeholder="https://....trycloudflare.com" />
+        <label>Default access mode</label>
+        <select id="modeSettingsSelect" class="sheet-select">
+          <option value="read-only">Read only — safe inspection only</option>
+          <option value="auto">Auto — approve safe edits, ask for dangerous ops</option>
+          <option value="full">Full access — run shell, edit &amp; git without asking</option>
+        </select>
         <label>Display name</label>
         <input id="userNameInput" type="text" placeholder="your name" />
+        <div class="test-result hidden" id="testResult"></div>
       </div>
       <div class="sheet-foot">
         <button class="ghost-btn" id="testBtn">test connection</button>
@@ -135,6 +220,9 @@
       </div>
     </div>
   </div>
+
+  <!-- Toast container -->
+  <div class="toast-host" id="toastHost"></div>
 
   <script src="/app.js"></script>
 </body>

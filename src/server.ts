@@ -158,6 +158,8 @@ export function createServer(): http.Server {
         computeUnits: getComputeUnits(),
         modelName: "Qwen3.6-35B",
         ollamaModel: cfg.model || OLLAMA_MODEL,
+        permissionMode: cfg.permissionMode || "auto",
+        workingDirectory: cfg.workingDirectory || process.cwd(),
         backend: "ollama",
         toolCount: AGENT_TOOLS.length,
       });
@@ -169,6 +171,7 @@ export function createServer(): http.Server {
         imageEndpoint?: string;
         model?: string;
         userName?: string;
+        permissionMode?: string;
       }>(req);
       const patch: Partial<ReturnType<typeof loadConfig>> = {};
       if (typeof body.endpoint === "string" && /^https?:\/\//i.test(body.endpoint.trim())) {
@@ -184,6 +187,9 @@ export function createServer(): http.Server {
       }
       if (typeof body.userName === "string" && body.userName.trim()) {
         patch.userName = body.userName.trim().slice(0, 40);
+      }
+      if (body.permissionMode === "read-only" || body.permissionMode === "auto" || body.permissionMode === "full") {
+        patch.permissionMode = body.permissionMode;
       }
       const updated = saveConfig(patch);
       return sendJson(res, 200, { ok: true, config: updated });
