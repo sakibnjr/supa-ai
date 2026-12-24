@@ -78,14 +78,6 @@ async function setPermissionMode(mode, persistServer = true) {
   badge.className = `access-badge ${mode}`;
   $("accessBadgeText").textContent = MODE_META[mode].label;
 
-  // Sidebar segmented buttons
-  document.querySelectorAll("#sidebarModeSeg .mode-btn").forEach((b) => {
-    b.classList.toggle("active", b.dataset.mode === mode);
-  });
-  const desc = $("modeDesc");
-  desc.textContent = MODE_META[mode].desc;
-  desc.classList.toggle("full", mode === "full");
-
   // Both composer dropdowns & settings dropdown
   ["modeSelect", "modeSelect2"].forEach((id) => {
     const el = $(id);
@@ -655,10 +647,7 @@ $("settingsModal").addEventListener("click", (e) => {
   if (e.target === $("settingsModal")) $("settingsModal").classList.add("hidden");
 });
 
-// Permission mode controls (sidebar + top badge + both composers)
-document.querySelectorAll("#sidebarModeSeg .mode-btn").forEach((b) => {
-  b.addEventListener("click", () => setPermissionMode(b.dataset.mode, true));
-});
+// Permission mode controls (top badge + both composers)
 $("accessBadge").addEventListener("click", () => {
   const order = ["read-only", "auto", "full"];
   const next = order[(order.indexOf(state.permissionMode) + 1) % order.length];

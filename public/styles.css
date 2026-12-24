@@ -125,23 +125,6 @@ body {
 .proj-row:hover .proj-del { opacity: 1; }
 .proj-del:hover { color: var(--red); background: var(--red-soft); }
 
-/* Access mode segmented control */
-.mode-seg {
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
-  background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 3px;
-}
-.mode-btn {
-  background: transparent; border: none; color: var(--dim);
-  font-family: var(--mono); font-size: 11px; font-weight: 500;
-  padding: 6px 4px; border-radius: 6px; cursor: pointer; transition: 0.14s;
-}
-.mode-btn:hover { color: var(--text); background: var(--panel-2); }
-.mode-btn.active[data-mode="read-only"] { background: var(--green-soft); color: var(--green); }
-.mode-btn.active[data-mode="auto"] { background: var(--amber-soft); color: var(--amber); }
-.mode-btn.active[data-mode="full"] { background: var(--red-soft); color: var(--red); font-weight: 600; }
-.mode-desc { font-size: 11px; color: var(--faint); margin-top: 7px; line-height: 1.4; }
-.mode-desc.full { color: var(--red); }
-
 /* Chat list */
 .chat-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
 .chat-list::-webkit-scrollbar, .messages::-webkit-scrollbar, .project-items::-webkit-scrollbar { width: 6px; }
