@@ -244,11 +244,12 @@ function renderProjects() {
   });
 }
 
-async function activateProject(p) {
+async function activateProject(p, silent = false) {
   state.activeProject = p;
   await api("/api/projects/activate", { method: "POST", body: { path: p } }).catch(() => {});
   renderProjects();
-  toast(`Switched folder: ${folderName(p)}`, "ok");
+  renderChatList();
+  if (!silent) toast(`Switched folder: ${folderName(p)}`, "ok");
 }
 
 async function pickAndAddProject() {
@@ -271,19 +272,67 @@ function saveChats() {
   try { localStorage.setItem("supa_chats_v3", JSON.stringify(state.chats.slice(0, 50))); } catch { /* ignore */ }
 }
 
+const ICON_FOLDER = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`;
+const ICON_CHAT = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`;
+
+function syncChatContextBanner() {
+  const chat = state.chats.find((c) => c.id === state.activeChatId);
+  const proj = chat ? (chat.projectPath || "") : (state.activeProject || "");
+  const label = proj || "Normal conversation (no folder)";
+  if ($("heroFolder")) $("heroFolder").textContent = label;
+  if ($("chatFolderPath")) {
+    $("chatFolderPath").textContent = label;
+    $("chatFolderPath").title = label;
+  }
+}
+
 function renderChatList() {
   const box = $("chatList");
   box.innerHTML = "";
   if (!state.chats.length) {
-    box.innerHTML = `<div class="chat-empty">No chats yet — click + new</div>`;
-  } else {
-    for (const c of state.chats) {
+    box.innerHTML = `<div class="chat-empty">No chats yet — click + normal or + folder</div>`;
+    return;
+  }
+
+  // Group chats by folder path (empty string = Normal conversation)
+  const folderGroups = new Map(); // path -> chat[]
+  const normalChats = [];
+  for (const c of state.chats) {
+    const p = (c.projectPath || "").trim();
+    if (p) {
+      if (!folderGroups.has(p)) folderGroups.set(p, []);
+      folderGroups.get(p).push(c);
+    } else {
+      normalChats.push(c);
+    }
+  }
+
+  // Sort folder groups so the active project appears first
+  const sortedFolders = Array.from(folderGroups.entries()).sort((a, b) => {
+    if (a[0] === state.activeProject) return -1;
+    if (b[0] === state.activeProject) return 1;
+    return 0;
+  });
+
+  const appendGroup = (title, tooltip, kind, items) => {
+    const head = document.createElement("div");
+    head.className = `chat-group-head ${kind}`;
+    head.title = tooltip;
+    head.innerHTML = `
+      ${kind === "folder" ? ICON_FOLDER : ICON_CHAT}
+      <span class="chat-group-name">${esc(title)}</span>
+      <span class="chat-group-count">${items.length}</span>
+    `;
+    box.appendChild(head);
+
+    for (const c of items) {
       const running = isChatGenerating(c.id);
       const count = Array.isArray(c.messages) ? Math.ceil(c.messages.length / 2) : 0;
       const row = document.createElement("div");
-      row.className = "chat-item" + (c.id === state.activeChatId ? " active" : "");
+      row.className = `chat-item ${kind}` + (c.id === state.activeChatId ? " active" : "");
+      row.title = kind === "folder" ? `${c.title || "New chat"} — ${c.projectPath}` : `${c.title || "New chat"} (Normal conversation)`;
       row.innerHTML = `
-        ${running ? `<span class="spinner"></span>` : ""}
+        <span class="chat-item-icon">${running ? `<span class="spinner"></span>` : (kind === "folder" ? ICON_FOLDER : ICON_CHAT)}</span>
         <span class="chat-item-title">${esc(c.title || "New chat")}</span>
         ${count > 0 ? `<span class="chat-item-meta">${count}</span>` : ""}
         <button class="chat-item-del" title="Delete chat">×</button>
@@ -295,6 +344,13 @@ function renderChatList() {
       };
       box.appendChild(row);
     }
+  };
+
+  for (const [pathKey, items] of sortedFolders) {
+    appendGroup(folderName(pathKey), `Folder: ${pathKey}`, "folder", items);
+  }
+  if (normalChats.length) {
+    appendGroup("Normal chats", "General conversations (no folder)", "normal", normalChats);
   }
 }
 
@@ -302,8 +358,12 @@ function selectChat(chatId) {
   const chat = state.chats.find((c) => c.id === chatId);
   if (!chat) return;
   state.activeChatId = chat.id;
+  if (chat.projectPath && chat.projectPath !== state.activeProject) {
+    activateProject(chat.projectPath, true);
+  }
   setGeneratingUI(isChatGenerating(chat.id));
   renderChatList();
+  syncChatContextBanner();
   if (chat.messages && chat.messages.length > 0) {
     showChat();
     $("promptInput2").focus();
@@ -324,6 +384,7 @@ function deleteChat(chatId) {
     } else {
       state.activeChatId = null;
       setGeneratingUI(false);
+      syncChatContextBanner();
       showEmptyState();
     }
   }
@@ -331,18 +392,20 @@ function deleteChat(chatId) {
   renderChatList();
 }
 
-function newChat() {
+function newChat(isNormal = false) {
   const id = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-  const num = state.chats.length + 1;
-  const chat = { id, title: `New chat ${num}`, messages: [], createdAt: Date.now() };
+  const projPath = isNormal ? "" : (state.activeProject || "");
+  const label = projPath ? `${folderName(projPath)} chat` : "Normal chat";
+  const chat = { id, title: label, projectPath: projPath, messages: [], createdAt: Date.now() };
   state.chats.unshift(chat);
   state.activeChatId = chat.id;
   saveChats();
   setGeneratingUI(false);
   renderChatList();
+  syncChatContextBanner();
   showEmptyState();
   $("promptInput").focus();
-  toast(`Opened ${chat.title}`, "ok");
+  toast(projPath ? `New chat in ${folderName(projPath)}` : "New normal conversation", "ok");
 }
 
 function showEmptyState() {
@@ -494,7 +557,7 @@ async function send(text, explicitChatId = null) {
   let chatId = explicitChatId || state.activeChatId;
   if (!chatId || !state.chats.find((c) => c.id === chatId)) {
     const id = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    const chatObj = { id, title: trimmed.slice(0, 40), messages: [], createdAt: Date.now() };
+    const chatObj = { id, title: trimmed.slice(0, 40), projectPath: state.activeProject || "", messages: [], createdAt: Date.now() };
     state.chats.unshift(chatObj);
     state.activeChatId = id;
     chatId = id;
@@ -706,8 +769,9 @@ function openSettings() {
   $("settingsModal").classList.remove("hidden");
 }
 
-$("newSessionBtn").addEventListener("click", newChat);
-$("newChatSideBtn").addEventListener("click", newChat);
+$("newSessionBtn").addEventListener("click", () => newChat(false));
+$("newChatSideBtn").addEventListener("click", () => newChat(false));
+$("newNormalChatBtn").addEventListener("click", () => newChat(true));
 $("toggleSidebarBtn").addEventListener("click", () => {
   $("sidebar").classList.toggle("collapsed");
   $("toggleSidebarBtn").classList.toggle("active", !$("sidebar").classList.contains("collapsed"));

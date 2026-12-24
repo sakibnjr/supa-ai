@@ -63,7 +63,10 @@
       <div class="side-block side-chats">
         <div class="side-label">
           <span>CHATS</span>
-          <button class="side-mini-btn" id="newChatSideBtn" title="New chat">+ new</button>
+          <div class="side-label-actions">
+            <button class="side-mini-btn" id="newNormalChatBtn" title="New normal conversation (no folder)">+ normal</button>
+            <button class="side-mini-btn accent" id="newChatSideBtn" title="New chat in active folder">+ folder</button>
+          </div>
         </div>
         <div class="chat-list" id="chatList"></div>
       </div>
