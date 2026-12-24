@@ -8,331 +8,270 @@ app_port: 7860
 pinned: false
 ---
 
-# Supa AI — Standalone TUI Coding Agent
+# ⚡ Supa AI
 
-A **complete standalone terminal app** (Claude Code / Codex style) — full-screen TUI, no browser, no web server, no dependencies. Powered by Ollama (local GPU or remote Kaggle/Colab tunnel).
+**An autonomous AI coding agent & studio** — available as a **native desktop app (Windows & Linux)**, **full-screen terminal TUI**, and **web app**. Built in zero-dependency **TypeScript (Node 22+)** and powered by **Ollama** (local GPU or free **Kaggle Dual-GPU `T4 × 2`** via Cloudflare Tunnels) with on-demand **dual image generation** (`FLUX.2-klein-4B` + `Chroma1-Flash`).
 
-> 🌐 A legacy web UI also exists (`npm run dev` → localhost:3003), but the **primary app is the standalone CLI** below.
+---
 
-## 💻 Standalone App (primary)
+## Table of Contents
 
-```bash
-npm run cli                          # Full-screen TUI agent
-supa-ai                              # Installed binary (RPM/Windows exe)
-node src/cli.ts -p "fix the login bug"  # One-shot prompt (pipeable)
-node src/cli.ts --resume <session-id> # Resume a session
+- [Architecture](#-architecture)
+- [Features](#-features)
+- [Quick Start](#-quick-start)
+- [Kaggle Dual-GPU Backend (`supa-ai.ipynb`)](#%EF%B8%8F-kaggle-dual-gpu-backend-supa-aiipynb)
+- [Local Ollama Setup](#-local-ollama-setup)
+- [Native Desktop Apps & Packaging](#-native-desktop-apps--packaging)
+- [CLI & TUI Reference](#-cli--tui-reference)
+- [Built-in Agent Tools (37)](#-built-in-agent-tools-37)
+- [Configuration & Environment Variables](#%EF%B8%8F-configuration--environment-variables)
+- [Docker & Heroku Deployment](#-docker--heroku-deployment)
+- [Project Structure](#-project-structure)
+
+---
+
+## 🏗 Architecture
+
+```text
+Desktop App (Electron) / Browser UI / Terminal TUI
+        │
+        ▼ (HTTP + SSE on 127.0.0.1:3210 or :3003)
+TypeScript Agent Server (src/server.ts → dist/server.mjs / dist/server.cjs)
+   ├── 37 Built-in Tools (Coding, Git, Shell, Patch, Web, Audits, Images, Memory)
+   ├── Ollama Endpoint (Local :11434 or Cloudflare Tunnel)
+   │     └── huihui_ai/qwen3.6-abliterated:35b (spans Kaggle T4 × 2)
+   └── Image & Telemetry Endpoint (:8001 or Cloudflare Tunnel)
+         └── FLUX.2-klein-4B + Chroma1-Flash (NDJSON live % progress + /stats)
 ```
 
-### TUI Features (Claude Code style)
+---
 
-- **Full-screen alternate-screen TUI** — header, scrollable messages, input box, status bar
-- **Rich markdown rendering** — headers, code blocks with borders, bold/italic/inline-code, lists, tables, blockquotes, links
-- **Live tool visualization** — 🔧 tool starts, ✓/✗ results with duration
-- **Streaming output** — assistant reply renders as tokens arrive
-- **Input history** — ↑/↓ arrows, cursor movement (←/→/Home/End), PageUp/PageDown to scroll
-- **Status bar** — model, permission mode, endpoint, session id, tool count, idle/generating
-- **Inline permission prompts** — type `yes`/`no`/`always` for dangerous tools
-- **Keyboard** — Ctrl+C stop generation (or quit when idle), Ctrl+D quit
+## ✨ Features
+
+### 🖥️ Native Desktop App (Windows & Linux)
+- **Workspace Clarity** — Collapsible sidebar (`Ctrl+B`) with an active **Workspace card** showing the current project name and full path, plus one-click folder switching and native folder picker.
+- **Folder vs. Normal Conversations** — Sidebar automatically groups chats by **Folder** (orange folder icon, auto-switches workspace on click) vs. **Normal chats** (blue chat icon, no folder attached), with `+ normal` and `+ folder` quick buttons.
+- **Parallel Multi-Chat** — Run multiple conversations simultaneously; background chats display a live spinner without blocking other chats.
+- **Per-Chat Message Queue** — Keep typing and press `Enter` while the agent is streaming to queue follow-up messages (`#1`, `#2`, …) with **edit**, **remove**, **clear all**, and automatic dequeue when the current turn completes.
+- **Access Control Modes** — Switch between **Read only**, **Auto edit**, and **Full access** from the top bar, composer bar, or Settings (persisted to `~/.config/supa-ai/config.json`).
+- **Live Image Generation Progress** — Real-time progress bar, stage label (`Freeing VRAM` → `Loading model` → `Denoising step X/N` → `Encoding WebP`), percentage, elapsed time, and ETA.
+- **Rich Markdown & Tool Cards** — Syntax-ready code blocks with one-click copy, message copy, dedicated Stop button (`Esc`), and expandable tool execution cards.
+
+### 💻 Full-Screen Terminal TUI (`npm run cli`)
+- Claude Code / Codex style alternate-screen terminal interface with streaming markdown, inline permission approvals (`yes`/`no`/`always`), input history, and persistent sessions.
+
+---
+
+## 🚀 Quick Start
+
+Requires **Node.js 22+**.
+
+```bash
+git clone https://github.com/sakibnjr/supa-ai.git
+cd supa-ai
+npm install
+```
+
+| Mode | Command | URL / Interface |
+|------|---------|-----------------|
+| **Desktop App (dev)** | `npm run build && npm run app` | Native Electron window (`127.0.0.1:3210`) |
+| **Web UI (dev)** | `npm run dev` | `http://localhost:3003` |
+| **Web UI (prod)** | `npm run build && npm start` | `http://localhost:3003` |
+| **Terminal TUI** | `npm run cli` | Full-screen terminal app |
+| **Tests** | `npm test` | Runs 31 automated tests (`node:test`) |
+
+---
+
+## ☁️ Kaggle Dual-GPU Backend (`supa-ai.ipynb`)
+
+Don't have a local GPU? Run the included 6-cell notebook [**`supa-ai.ipynb`**](./supa-ai.ipynb) on **Kaggle (Free 30 hrs/week `Tesla T4 × 2`, 30 GB VRAM)**:
+
+1. Import [`supa-ai.ipynb`](./supa-ai.ipynb) into Kaggle (or raw URL: `https://raw.githubusercontent.com/sakibnjr/supa-ai/main/supa-ai.ipynb`).
+2. In Kaggle **Settings**, enable **Accelerator: GPU T4 x2** and **Internet: On**.
+3. Click **Run All** (Cells 1 → 6):
+   - **Cell 1** — Cleanup old processes & verify GPUs/disk.
+   - **Cell 2** — Install `zstd`, `ollama`, `cloudflared`, and `diffusers` *(run once per session)*.
+   - **Cell 3** — Start Ollama across both T4 GPUs, pull & warm up `huihui_ai/qwen3.6-abliterated:35b` *(run once)*.
+   - **Cell 4** — *(Optional)* Pre-download `FLUX.2-klein-4B` into `/tmp/hf_cache` so the first image is fast.
+   - **Cell 5** — Start the multi-threaded **Dual Image + Stats Server** (`127.0.0.1:8001`) with live NDJSON `%` progress and WebP encoding.
+   - **Cell 6** — Launch both **Cloudflare HTTP/2 Tunnels** with auto-restart and print:
+     ```text
+     OLLAMA_TUNNEL_URL: https://xxxx.trycloudflare.com
+     IMAGE_TUNNEL_URL:  https://yyyy.trycloudflare.com
+     ```
+4. Paste both URLs into **Supa AI → Settings (⚙️)** → **Save** (or click **test connection**).
+
+> **Tip:** To restart tunnels or the image server later in the same Kaggle session, re-run **only Cell 5 or Cell 6** — models stay cached in `/tmp`.
+
+---
+
+## 🖥 Local Ollama Setup
+
+If you have a local GPU, Supa AI connects to `http://localhost:11434` by default:
+
+```bash
+curl -fsSL https://ollama.com/install.sh | sh
+ollama pull huihui_ai/qwen3.6-abliterated:35b   # or any tool-capable Ollama model
+ollama serve
+```
+
+---
+
+## 📦 Native Desktop Apps & Packaging
+
+### 🪟 Windows (Native Electron App + Standalone EXE)
+
+```powershell
+# Build bundles + Windows Electron app
+npm run build
+npm run build:cli:cjs
+node packaging/electron/build-app.mjs
+# Output: dist\app\SupaAI-win32-x64\SupaAI.exe
+
+# Install Desktop & Start Menu shortcuts (optional)
+powershell -ExecutionPolicy Bypass -File packaging\windows\install.ps1
+
+# Or build standalone Node SEA executables (no Node.js required)
+node packaging/windows/build-exe.mjs
+# Output: dist\windows\supa-ai.exe (TUI) & dist\windows\supa-ai-web.exe (Web)
+```
+
+### 🐧 Linux (Native Electron App + Fedora RPM + Standalone ELF)
+
+The Linux desktop app uses the exact same Electron shell, server bundle, and UI as Windows:
+
+```bash
+# 1. Build Linux Electron GUI app (auto-downloads Linux Electron runtime)
+npm run build
+npm run build:cli:cjs
+node packaging/electron/build-app-linux.mjs
+# Run: dist/app/supa-ai-linux-x64/supa-ai
+
+# 2. Or build standalone ELF binaries (Node SEA — run on Linux)
+./packaging/linux/build.sh
+
+# 3. Or build & install Fedora/RHEL RPM (includes GUI + TUI + Web)
+sudo dnf install rpm-build rpmdevtools nodejs npm git unzip
+./packaging/rpm/build-rpm.sh
+sudo dnf install ~/rpmbuild/RPMS/x86_64/supa-ai-*.x86_64.rpm
+```
+
+After installing the RPM: `supa-ai` (native GUI), `supa-ai-tui` (terminal), `supa-ai-web` (web server).
+
+---
+
+## 💻 CLI & TUI Reference
+
+```bash
+npm run cli                              # Interactive full-screen TUI
+node src/cli.ts -p "fix the login bug"   # One-shot prompt (pipeable)
+node src/cli.ts --resume <session-id>    # Resume a saved session
+```
 
 ### Slash Commands
 
 | Command | Description |
 |---------|-------------|
 | `/help` | Show all commands |
-| `/model [name]` | Show or set Ollama model |
-| `/endpoint [url]` | Show or set Ollama endpoint (default `http://localhost:11434`) |
-| `/mode <read-only\|auto\|full>` | Set permission mode |
-| `/tools` | List all 37 agent tools |
-| `/think [on\|off]` | Toggle reasoning mode |
+| `/model [name]` | Show or change Ollama model |
+| `/endpoint [url]` | Show or change Ollama endpoint |
+| `/mode <read-only\|auto\|full>` | Switch permission mode |
+| `/tools` | List all 37 built-in tools |
+| `/think [on\|off]` | Toggle `<think>` reasoning mode |
 | `/new [title]` | Start a new session |
-| `/sessions` | List saved sessions |
-| `/resume <id>` | Resume a session |
-| `/forget <id>` | Delete a session |
-| `/config` | Show current configuration |
+| `/sessions` / `/resume <id>` / `/forget <id>` | Manage saved sessions |
 | `/cwd [path]` | Show or change working directory |
-| `/status` | Check Ollama endpoint health |
-| `/clear` | Clear screen |
-| `/exit` | Quit |
+| `/config` / `/status` | Inspect config or ping endpoint |
+| `/clear` / `/exit` | Clear screen or quit |
 
 ### Permission Modes
 
 | Mode | Behavior |
 |------|----------|
-| `read-only` | Only safe reads auto-approved. Everything else asks. |
-| `auto` (default) | Safe + caution auto-approved. Dangerous (shell, delete, git write) asks once. |
-| `full` | YOLO — everything runs without asking. |
-
-Config saved at `~/.config/supa-ai/config.json`. Sessions saved at `~/.config/supa-ai/sessions/`.
-
-### Coding Tools (14 new)
-
-`shell` · `read_project_file` · `write_project_file` · `apply_patch` (SEARCH/REPLACE) · `revert_file` · `list_project_files` · `glob` · `grep` · `git_status` · `git_diff` · `git_log` · `git_commit` · `git_branch` · `run_tests`
+| `read-only` | Auto-approves safe read/inspect tools only. Edits and shell require approval. |
+| `auto` *(default)* | Auto-approves safe & caution tools; prompts before dangerous ops (shell, delete, git write). |
+| `full` | **Full access** — runs shell, file edits, deletes, and git commands without prompting. |
 
 ---
 
-## 🌐 Web UI Agent (23 tools)
+## 🛠 Built-in Agent Tools (37)
 
-- **Web & HTTP:** `web_search`, `fetch_url`, `http_request` (GET/POST/PUT/PATCH/DELETE/HEAD, SSRF-protected)
-- **Image Generation & Telemetry:** `generate_image` (dual-model `FLUX.2-klein-4B` + `Chroma1-Flash` with live `%` progress), `get_colab_status`
-- **Code & Data:** `run_code` (sandboxed 5s Node.js), `analyze_code` (static defensive linter), `summarize_csv`, `query_json` (JSONPath-style, no `eval`)
-- **Defensive Audits:** `audit_security_headers` (A–F grading), `dns_tls_check` (DNS, SPF/DMARC, TLS expiry)
-- **Workspace Files (sandboxed to `agent_workspace/`):** `write_file`, `read_file`, `list_files`, `search_files`, `move_file`, `delete_file`
-- **Planning, Tasks & Memory:** `create_plan`, `manage_tasks`, `save_memory`, `recall_memory`, `delete_memory`, `get_current_time`
-
-### UI Features
-
-- Minimal dark monochrome studio — zero frameworks
-- Live tool execution trace (name, args, duration, expandable output)
-- Tools toggle & Reason mode, file attachments, memory/workspace inspector, Markdown export, custom system prompt
+| Category | Count | Tools |
+|----------|-------|-------|
+| **Coding & FS** | 9 | `shell`, `read_project_file`, `write_project_file`, `apply_patch`, `revert_file`, `list_project_files`, `glob`, `grep`, `run_tests` |
+| **Git** | 5 | `git_status`, `git_diff`, `git_log`, `git_commit`, `git_branch` |
+| **Web & HTTP** | 3 | `web_search`, `fetch_url` (SSRF-protected), `http_request` (SSRF-protected) |
+| **Images & GPU** | 2 | `generate_image` (`FLUX.2-klein-4B` + `Chroma1-Flash`), `get_colab_status` |
+| **Code & Data** | 4 | `run_code` (sandboxed Node), `analyze_code`, `summarize_csv`, `query_json` |
+| **Defensive Audits** | 2 | `audit_security_headers` (A–F), `dns_tls_check` |
+| **Sandbox Files** | 6 | `write_file`, `read_file`, `list_files`, `search_files`, `move_file`, `delete_file` (`agent_workspace/`) |
+| **Memory & Plans** | 6 | `create_plan`, `manage_tasks`, `save_memory`, `recall_memory`, `delete_memory`, `get_current_time` |
 
 ---
 
-## Why TypeScript?
+## ⚙️ Configuration & Environment Variables
 
-- Runs **natively on Node 22+** (`node src/server.ts`) — zero build step, zero runtime npm dependencies
-- Strict type safety (`src/types.ts`) for tool schemas, ReAct loops, and SSE event contracts
-- Built-in `node:test` test suite — **31 tests**
+Settings are stored at **`~/.config/supa-ai/config.json`** (Windows: `%USERPROFILE%\.config\supa-ai\config.json`) and shared across the Desktop App, Web UI, and CLI. Sessions are saved in `~/.config/supa-ai/sessions/`.
 
-## Project Structure
+| Env Variable | Default | Description |
+|--------------|---------|-------------|
+| `PORT` | `3003` (`3210` in Electron) | HTTP/SSE server port |
+| `HOST` | `127.0.0.1` (`0.0.0.0` if `PORT` set) | Bind address |
+| `ENDPOINT_URL` | `config.json` → `http://localhost:11434` | Ollama API base URL |
+| `IMAGE_ENDPOINT_URL` | `config.json` → `""` | Dual Image + Stats server URL |
+| `OLLAMA_MODEL` | `huihui_ai/qwen3.6-abliterated:35b` | Default Ollama model |
+| `COLAB_COMPUTE_UNITS` | `0` | Optional CU balance for telemetry |
 
-```text
-src/
-  types.ts          # Strict TypeScript interfaces (messages, tools, plans, SSE events)
-  cli.ts            # Full TUI coding CLI with slash commands
-  coding-agent.ts   # Agent loop: parallel tools + permissions + compaction
-  coding-tools.ts   # 14 coding tools (shell, fs, git, glob, grep, patch, tests)
-  patch.ts          # SEARCH/REPLACE patch engine + .supa-backup revert
-  permissions.ts    # read-only/auto/full modes + risk classification
-  config.ts         # ~/.config/supa-ai/config.json
-  session.ts        # Session persistence (~/.config/supa-ai/sessions/)
-  memory.ts         # Persistent JSON long-term memory
-  tasks.ts          # Persistent JSON to-do store
-  plans.ts          # Persistent JSON plan store
-  tools.ts          # 23 web agent tools & executor
-  agent.ts          # Web UI ReAct agent loop (15 steps, Ollama tool calling)
-  server.ts         # Zero-dependency HTTP + SSE server (port 3003)
-public/
-  index.html  styles.css  app.js
-tests/
-  agent.test.ts     # 31 tests via node:test
-scripts/
-  build.mjs         # esbuild bundler
-packaging/          # Cross-platform packaging
-  linux/            # Linux standalone TUI binary (Node SEA)
-    build-bin.mjs     # → dist/linux/supa-ai (single ELF, no Node needed)
-    build.sh          # build binary
-  rpm/              # Fedora/RHEL RPM (direct .rpm via scripts/build-rpm.mjs)
-    SPECS/supa-ai.spec
-    build-rpm.sh
-  electron/         # Native desktop app (Windows + Linux, same UI)
-    main.cjs          # Electron main process
-    preload.cjs       # folder-picker IPC
-    build-app.mjs     # → dist/app/SupaAI-win32-x64 (Windows)
-    build-app-linux.mjs # → dist/app/supa-ai-linux-x64 (Linux)
-    icon.png
-  windows/          # Windows single-exe + installer
-    build-exe.mjs       # Node SEA builder → supa-ai.exe
-    build-windows.ps1  # Full Windows build script
-    install.ps1         # Installer (PATH, Start Menu, Desktop shortcut)
-    supa-ai.iss         # Inno Setup installer
-dist/
-  server.mjs        # Production web server bundle
-  cli.mjs           # Production CLI bundle
-```
-
-## Quick Start
-
-```bash
-npm install          # Install dev tooling (esbuild + TypeScript)
-
-# --- Web UI ---
-npm run build        # Typecheck + bundle into dist/
-npm test             # Run 31 automated tests
-npm start            # Production web server on http://localhost:3003
-npm run dev          # Watch/dev mode from source
-
-# --- Coding CLI ---
-npm run cli          # Interactive TUI agent (needs local Ollama at :11434)
-npm run build:cli    # Bundle CLI into dist/cli.mjs
-```
-
-## Local Ollama Setup (for CLI)
-
-```bash
-# Install Ollama (Linux/macOS/Windows)
-curl -fsSL https://ollama.com/install.sh | sh
-
-# Pull a model
-ollama pull huihui_ai/qwen3.6-abliterated:35b   # or any model you prefer
-
-# Start Ollama (runs on http://localhost:11434 by default)
-ollama serve
-
-# In another terminal, start Supa AI CLI
-npm run cli
-```
-
-## Deployment
-
-- **GitHub:** https://github.com/sakibnjr/supa-ai.git
-- **Heroku:** https://supa-ai-sakib-67a60636004e.herokuapp.com/ — see Heroku Deploy section above
-- **Kaggle GPU Notebook (T4 x2):** https://www.kaggle.com/code/sakibnjr/notebookcfc90040c9/edit — see Kaggle/Colab section above
-- **Docker:** `docker build -t supa-ai . && docker run -p 3003:3003 supa-ai`
-
-### 🐧 Linux — Native Desktop App (same UI as Windows)
-
-The **primary app on Linux is the same native Electron GUI as Windows** — identical UI and functionality (same `server.cjs`, same `dist/public`, same `main.cjs`):
-
-```bash
-# Build the Linux native app (auto-downloads Electron runtime on first run)
-node packaging/electron/build-app-linux.mjs
-# → dist/app/supa-ai-linux-x64/supa-ai   (ELF binary, ~120MB runtime)
-
-# Run directly
-dist/app/supa-ai-linux-x64/supa-ai
-```
-
-### 🐧 Fedora RPM Package (GUI app + TUI + web UI)
-
-```bash
-# 1. Install build deps (one-time)
-sudo dnf install rpm-build rpmdevtools nodejs npm git unzip
-
-# 2. Build the RPM (builds Electron GUI + TUI binary inside)
-./packaging/rpm/build-rpm.sh
-
-# 3. Install
-sudo dnf install ~/rpmbuild/RPMS/x86_64/supa-ai-2.0.0-3.*.x86_64.rpm
-
-# 4. Run — same as Windows
-supa-ai              # 🖥️ NATIVE GUI app (app menu / launcher — same UI as Windows)
-supa-ai-tui          # 💻 Terminal TUI (for SSH/headless)
-supa-ai-web          # 🌐 Optional browser UI on :3003
-sudo systemctl enable --now supa-ai-web   # web UI as a service
-```
-
-**RPM contents:**
-- `/usr/bin/supa-ai` — **native GUI app launcher** (Electron, `/usr/lib/supa-ai/app/`)
-- `/usr/bin/supa-ai-tui` — standalone terminal TUI binary
-- `/usr/bin/supa-ai-web` — optional web UI
-- `/usr/share/applications/supa-ai.desktop` — app menu entry (icon: `hicolor/256x256/supa-ai.png`)
-- `/usr/lib/systemd/system/supa-ai-web.service` — optional web UI service
-- `/etc/supa-ai/config.json` — default config (publisher: Md Najmus Sakib Nahid)
-- Per-user config & sessions: `~/.config/supa-ai/`
-
-### 🪟 Windows — Native Desktop App (like ChatGPT / Claude / Antigravity)
-
-The **main app is a true native desktop window** — no browser. Built with Electron:
-
-```powershell
-# 1. Build the native app (uses local Electron runtime)
-node packaging/electron/build-app.mjs
-# → dist\app\SupaAI-win32-x64\SupaAI.exe
-
-# 2. Double-click SupaAI.exe — native window opens with the sidebar UI
-#    (or install everything:)
-powershell -ExecutionPolicy Bypass -File packaging\windows\install.ps1
-# → Desktop + Start Menu shortcut: "Supa AI" (the native app)
-```
-
-The native app starts its own server in-process on `127.0.0.1:3210` and opens a native window with the sidebar UI (Projects, Sessions, composer). It minimizes to the system tray. Config at `%USERPROFILE%\.config\supa-ai\`.
-
-### 🪟 Windows — Standalone .exe (no Node.js needed)
-
-```powershell
-node packaging/windows/build-exe.mjs
-#   dist\windows\supa-ai.exe          — TUI coding CLI (95 MB, self-contained)
-#   dist\windows\supa-ai-web.exe      — Web UI on http://localhost:3003
-```
-
-**Windows config & sessions** live at `%USERPROFILE%\.config\supa-ai\` (same path structure as Linux).
-
-## Environment Variables
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `PORT` | `3003` | Web server port |
-| `ENDPOINT_URL` | Colab tunnel | Ollama endpoint for web UI |
-| `IMAGE_ENDPOINT_URL` | Colab tunnel | Image gen server URL |
-| `OLLAMA_MODEL` | `huihui_ai/qwen3.6-abliterated:35b` | Model name |
-| `HOST` | `127.0.0.1` (or `0.0.0.0` if PORT set) | Bind address |
-| `COLAB_COMPUTE_UNITS` | `0` | CU balance for telemetry display |
-
-**Sob env optional** — default value diyei kaj kore. Kono env set na korle local Ollama (`localhost:11434`) use hoy.
+All environment variables are optional — values saved in Settings (`config.json`) automatically take precedence.
 
 ---
 
-## ☁️ Kaggle / Colab GPU Backend (Cloudflare Tunnel)
+## 🐳 Docker & Heroku Deployment
 
-Jodi local GPU na thake, Kaggle/Colab e Ollama run kore public tunnel diye use koro:
-
-### Kaggle Notebook e:
-```python
-# 1. Ollama install + model pull
-!curl -fsSL https://ollama.com/install.sh | sh
-!ollama pull huihui_ai/qwen3.6-abliterated:35b
-!nohup ollama serve &
-
-# 2. Cloudflare tunnel (cloudflared)
-!wget https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
-!chmod +x cloudflared-linux-amd64
-!nohup ./cloudflared-linux-amd64 tunnel --url http://localhost:11434 --no-autoupdate > /tmp/tunnel.log 2>&1 &
-
-# 3. Tunnel URL dekho
-!grep -o 'https://.*\.trycloudflare\.com' /tmp/tunnel.log | head -1
-```
-
-### Ei URL ta use koro:
-
-**Web UI te:** Settings (⚙️ bottom-left) → paste koro `OLLAMA_TUNNEL_URL` + `IMAGE_TUNNEL_URL` → Save → Test
-
-**CLI te:** 
+### Docker
 ```bash
-supa-ai
-/endpoint https://xxxx.trycloudflare.com
-/model huihui_ai/qwen3.6-abliterated:35b
+docker build -t supa-ai .
+docker run -p 3003:3003 \
+  -e ENDPOINT_URL=https://xxxx.trycloudflare.com \
+  -e IMAGE_ENDPOINT_URL=https://yyyy.trycloudflare.com \
+  supa-ai
 ```
 
-**Heroku config vars:**
+### Heroku
 ```bash
 heroku config:set ENDPOINT_URL=https://xxxx.trycloudflare.com -a supa-ai-sakib
 heroku config:set IMAGE_ENDPOINT_URL=https://yyyy.trycloudflare.com -a supa-ai-sakib
-```
-
-> ⚠️ Kaggle session restart korle **notun tunnel URL** generate hoy — abar set korte hobe. Ei jonno AGENTS.md teo likha ache.
-
----
-
-## 🐳 Docker
-
-```bash
-# Build
-docker build -t supa-ai .
-
-# Run web UI
-docker run -p 3003:3003 -e ENDPOINT_URL=https://xxxx.trycloudflare.com supa-ai
-
-# Run CLI (interactive)
-docker run -it --rm supa-ai node /app/dist/cli.mjs
-```
-
----
-
-## 🚀 Heroku Deploy
-
-```bash
-# Login + create app (one-time)
-heroku login
-heroku create supa-ai-sakib
-
-# Set backend URLs (after Kaggle tunnel is up)
-heroku config:set ENDPOINT_URL=https://xxxx.trycloudflare.com
-heroku config:set IMAGE_ENDPOINT_URL=https://yyyy.trycloudflare.com
-heroku config:set OLLAMA_MODEL=huihui_ai/qwen3.6-abliterated:35b
-
-# Deploy
+heroku config:set OLLAMA_MODEL=huihui_ai/qwen3.6-abliterated:35b -a supa-ai-sakib
 git push heroku main
-
-# Open
-heroku open
 ```
+
+---
+
+## 📁 Project Structure
+
+```text
+supaai/
+├── supa-ai.ipynb           # 6-cell Kaggle Dual-GPU (T4 x2) backend notebook
+├── src/
+│   ├── server.ts           # Zero-dep HTTP + SSE server
+│   ├── coding-agent.ts     # Parallel tool-calling ReAct loop + permissions + compaction
+│   ├── coding-tools.ts     # 14 coding, filesystem, git & test tools
+│   ├── tools.ts            # 23 web, image, audit, data & memory tools
+│   ├── cli.ts / tui.ts     # Full-screen terminal TUI & CLI
+│   ├── config.ts           # Persistent config (~/.config/supa-ai/config.json)
+│   ├── permissions.ts      # read-only / auto / full risk classifier
+│   ├── patch.ts            # SEARCH/REPLACE patch engine + backup revert
+│   ├── session.ts          # Session persistence & compaction
+│   ├── memory.ts / tasks.ts / plans.ts
+│   └── types.ts            # Strict TypeScript contracts
+├── public/                 # Native desktop & web UI (index.html, styles.css, app.js)
+├── packaging/              # Electron (Windows & Linux), Node SEA, Fedora RPM, Inno Setup
+├── scripts/build.mjs       # Fast esbuild bundler (ESM + CJS + minified UI)
+├── tests/agent.test.ts     # 31 automated tests (node:test)
+├── Dockerfile / Procfile   # Docker & Heroku deployment
+└── AGENTS.md               # Agent workspace guidelines
+```
+
+---
+
+**Author:** Md Najmus Sakib Nahid · **License:** MIT
