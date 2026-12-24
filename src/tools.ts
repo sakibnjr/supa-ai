@@ -907,7 +907,7 @@ async function runGenerateImage(
   onProgress?.(5, "Starting image generation...");
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 180000);
+  const timeout = setTimeout(() => controller.abort(), 300000);
   try {
     const res = await fetch(`${activeImageEndpoint}/generate`, {
       method: "POST",
@@ -997,7 +997,7 @@ async function runGenerateImage(
     return `Image generated successfully with ${modelLabel} (${w}x${h}, ${numSteps} steps${data.duration_ms ? `, ${(data.duration_ms / 1000).toFixed(1)}s` : ""}).\nInclude this exact Markdown image in your final response:\n![${cleanPrompt.slice(0, 80)}](${imageUrl})`;
   } catch (err) {
     if (err instanceof Error && err.name === "AbortError") {
-      throw new Error("Image generation timed out after 180s");
+      throw new Error("Image generation timed out after 300s");
     }
     throw err;
   } finally {

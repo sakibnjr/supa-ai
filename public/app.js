@@ -508,17 +508,20 @@ function renderMessages(forceScroll = false) {
           const elapsedSec = Math.max(0, Math.floor((Date.now() - (t.startedAt || Date.now())) / 1000));
           const pct = typeof t.percent === "number" ? t.percent : null;
           let etaText = "";
-          if (pct !== null && pct >= 5 && pct < 100 && elapsedSec >= 2) {
+          if (pct !== null && pct >= 15 && pct < 100 && elapsedSec >= 2) {
             const etaSec = Math.max(1, Math.round((elapsedSec / pct) * (100 - pct)));
             etaText = `~${formatDuration(etaSec)} left`;
           }
+          const stageText = (pct !== null && pct <= 5 && elapsedSec >= 8)
+            ? "Loading / downloading image model (first run takes ~2 min)..."
+            : (t.stage || "Running...");
           rightLabel = pct !== null ? `${pct}% • ${formatDuration(elapsedSec)}` : `${formatDuration(elapsedSec)}`;
           const barWidth = pct !== null ? Math.max(3, Math.min(100, pct)) : 12;
           progHtml = `
             <div class="tool-prog-wrap">
               <div class="tool-prog-bar"><div class="tool-prog-fill" style="width:${barWidth}%"></div></div>
               <div class="tool-prog-meta">
-                <span>${esc(t.stage || "Running...")}</span>
+                <span>${esc(stageText)}</span>
                 <span>${pct !== null ? `<span class="tool-prog-pct">${pct}%</span>` : ""}${etaText ? ` • ${etaText}` : ""} (${formatDuration(elapsedSec)})</span>
               </div>
             </div>
