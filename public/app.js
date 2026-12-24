@@ -16,12 +16,17 @@ const state = {
   imageEndpoint: localStorage.getItem("supa_image_endpoint") || "",
   permissionMode: localStorage.getItem("supa_permission_mode") || "auto",
   userName: localStorage.getItem("supa_username") || "",
-  chats: safeParse(localStorage.getItem("supa_chats_v3"), []),
+  chats: (() => { const c = safeParse(localStorage.getItem("supa_chats_v3"), []); return Array.isArray(c) ? c : []; })(),
   activeChatId: null,
-  isGenerating: false,
-  abortController: null,
   agentOn: localStorage.getItem("supa_agent_on") !== "false",
 };
+
+// Per-chat streaming controllers so multiple chats can run simultaneously
+const activeStreams = new Map(); // chatId -> AbortController
+
+function isChatGenerating(chatId) {
+  return Boolean(chatId && activeStreams.has(chatId));
+}
 
 function safeParse(raw, fallback) {
   try { return JSON.parse(raw || "null") ?? fallback; } catch { return fallback; }
@@ -215,43 +220,102 @@ function renderChatList() {
   const box = $("chatList");
   box.innerHTML = "";
   if (!state.chats.length) {
-    box.innerHTML = `<div class="chat-empty">No chats yet</div>`;
-    return;
+    box.innerHTML = `<div class="chat-empty">No chats yet — click + new</div>`;
+  } else {
+    for (const c of state.chats) {
+      const running = isChatGenerating(c.id);
+      const count = Array.isArray(c.messages) ? Math.ceil(c.messages.length / 2) : 0;
+      const row = document.createElement("div");
+      row.className = "chat-item" + (c.id === state.activeChatId ? " active" : "");
+      row.innerHTML = `
+        ${running ? `<span class="spinner"></span>` : ""}
+        <span class="chat-item-title">${esc(c.title || "New chat")}</span>
+        ${count > 0 ? `<span class="chat-item-meta">${count}</span>` : ""}
+        <button class="chat-item-del" title="Delete chat">×</button>
+      `;
+      row.onclick = () => selectChat(c.id);
+      row.querySelector(".chat-item-del").onclick = (e) => {
+        e.stopPropagation();
+        deleteChat(c.id);
+      };
+      box.appendChild(row);
+    }
   }
-  for (const c of state.chats) {
-    const row = document.createElement("div");
-    row.className = "chat-item" + (c.id === state.activeChatId ? " active" : "");
-    row.innerHTML = `
-      <span class="chat-item-title">${esc(c.title || "new chat")}</span>
-      <button class="chat-item-del" title="Delete chat">×</button>
+  renderChatTabs();
+}
+
+function renderChatTabs() {
+  const box = $("chatTabs");
+  if (!box) return;
+  box.innerHTML = "";
+  for (const c of state.chats.slice(0, 12)) {
+    const running = isChatGenerating(c.id);
+    const tab = document.createElement("div");
+    tab.className = "chat-tab" + (c.id === state.activeChatId ? " active" : "");
+    tab.title = c.title || "New chat";
+    tab.innerHTML = `
+      ${running ? `<span class="spinner"></span>` : ""}
+      <span class="chat-tab-title">${esc(c.title || "New chat")}</span>
+      <button class="chat-tab-close" title="Close chat">×</button>
     `;
-    row.querySelector(".chat-item-title").onclick = () => {
-      state.activeChatId = c.id;
-      showChat();
-      renderChatList();
-    };
-    row.querySelector(".chat-item-del").onclick = (e) => {
+    tab.onclick = () => selectChat(c.id);
+    tab.querySelector(".chat-tab-close").onclick = (e) => {
       e.stopPropagation();
-      state.chats = state.chats.filter((x) => x.id !== c.id);
-      if (state.activeChatId === c.id) {
-        state.activeChatId = null;
-        $("chatView").classList.add("hidden");
-        $("emptyState").classList.remove("hidden");
-      }
-      saveChats();
-      renderChatList();
+      deleteChat(c.id);
     };
-    box.appendChild(row);
+    box.appendChild(tab);
   }
 }
 
+function selectChat(chatId) {
+  const chat = state.chats.find((c) => c.id === chatId);
+  if (!chat) return;
+  state.activeChatId = chat.id;
+  setGeneratingUI(isChatGenerating(chat.id));
+  renderChatList();
+  if (chat.messages && chat.messages.length > 0) {
+    showChat();
+    $("promptInput2").focus();
+  } else {
+    showEmptyState();
+    $("promptInput").focus();
+  }
+}
+
+function deleteChat(chatId) {
+  const ctrl = activeStreams.get(chatId);
+  if (ctrl) { ctrl.abort(); activeStreams.delete(chatId); }
+  state.chats = state.chats.filter((x) => x.id !== chatId);
+  if (state.activeChatId === chatId) {
+    if (state.chats.length > 0) {
+      selectChat(state.chats[0].id);
+    } else {
+      state.activeChatId = null;
+      setGeneratingUI(false);
+      showEmptyState();
+    }
+  }
+  saveChats();
+  renderChatList();
+}
+
 function newChat() {
-  const chat = { id: Date.now().toString(36), title: "new chat", messages: [] };
+  const id = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const num = state.chats.length + 1;
+  const chat = { id, title: `New chat ${num}`, messages: [], createdAt: Date.now() };
   state.chats.unshift(chat);
   state.activeChatId = chat.id;
   saveChats();
+  setGeneratingUI(false);
   renderChatList();
-  showChat();
+  showEmptyState();
+  $("promptInput").focus();
+  toast(`Opened ${chat.title}`, "ok");
+}
+
+function showEmptyState() {
+  $("chatView").classList.add("hidden");
+  $("emptyState").classList.remove("hidden");
 }
 
 function showChat() {
@@ -290,10 +354,11 @@ function renderMessages(forceScroll = false) {
   const chat = state.chats.find((c) => c.id === state.activeChatId);
   if (!chat) return;
 
+  const chatGenerating = isChatGenerating(chat.id);
   for (const m of chat.messages) {
     const div = document.createElement("div");
     div.className = `msg ${m.role}`;
-    const isLastPending = state.isGenerating && m.role === "assistant" && !m.content && m === chat.messages[chat.messages.length - 1];
+    const isLastPending = chatGenerating && m.role === "assistant" && !m.content && m === chat.messages[chat.messages.length - 1];
     const bodyHtml = m.content
       ? md(m.content)
       : (isLastPending ? `<span class="msg-thinking"><span class="spinner"></span>${m.tools?.length ? "running tools..." : "thinking..."}</span>` : "");
@@ -389,29 +454,41 @@ async function checkHealth() {
   }
 }
 
-// ---------- Send / Stream ----------
+// ---------- Send / Stream (supports multiple parallel chats) ----------
 async function send(text) {
-  if (state.isGenerating) {
-    if (state.abortController) state.abortController.abort();
+  if (isChatGenerating(state.activeChatId)) {
+    const ctrl = activeStreams.get(state.activeChatId);
+    if (ctrl) ctrl.abort();
     return;
   }
   if (!text.trim()) return;
-  if (!state.activeChatId) newChat();
+  if (!state.activeChatId || !state.chats.find((c) => c.id === state.activeChatId)) {
+    const id = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const chatObj = { id, title: text.slice(0, 40), messages: [], createdAt: Date.now() };
+    state.chats.unshift(chatObj);
+    state.activeChatId = id;
+  }
   const chat = state.chats.find((c) => c.id === state.activeChatId);
   if (!chat) return;
+  const chatId = chat.id;
+
   chat.messages.push({ role: "user", content: text });
   if (chat.messages.length === 1) chat.title = text.slice(0, 40);
   saveChats();
+
+  const abortController = new AbortController();
+  activeStreams.set(chatId, abortController);
+  setGeneratingUI(true);
   renderChatList();
   showChat();
 
-  state.isGenerating = true;
-  state.abortController = new AbortController();
-  setGeneratingUI(true);
-
   const assistantMsg = { role: "assistant", content: "", tools: [] };
   chat.messages.push(assistantMsg);
-  renderMessages(true);
+  if (state.activeChatId === chatId) renderMessages(true);
+
+  const rerenderIfActive = () => {
+    if (state.activeChatId === chatId) renderMessages();
+  };
 
   try {
     const res = await fetch("/api/coding/stream", {
@@ -426,7 +503,7 @@ async function send(text) {
         enableThinking: false,
         permissionMode: state.permissionMode,
       }),
-      signal: state.abortController.signal,
+      signal: abortController.signal,
     });
     if (!res.ok) {
       const errText = await res.text().catch(() => `HTTP ${res.status}`);
@@ -446,20 +523,23 @@ async function send(text) {
         if (!line.startsWith("data: ")) continue;
         try {
           const ev = JSON.parse(line.slice(6));
-          if (ev.type === "delta") { assistantMsg.content = ev.reply; renderMessages(); }
+          if (ev.type === "delta") { assistantMsg.content = ev.reply; rerenderIfActive(); }
           else if (ev.type === "tool_start") {
             assistantMsg.tools.push({ id: ev.id, name: ev.name, ok: true, running: true, durationMs: 0, output: "" });
-            renderMessages();
+            rerenderIfActive();
           }
           else if (ev.type === "tool_end") {
             const t = assistantMsg.tools.find((x) => (ev.id && x.id === ev.id) || (x.name === ev.name && x.running));
             if (t) { t.ok = ev.ok; t.running = false; t.durationMs = ev.durationMs; t.output = ev.output || ""; }
-            renderMessages();
+            rerenderIfActive();
           }
-          else if (ev.type === "permission_request") { showPermissionPrompt(ev); }
+          else if (ev.type === "permission_request") {
+            if (state.activeChatId !== chatId) selectChat(chatId);
+            showPermissionPrompt(ev);
+          }
           else if (ev.type === "error") {
             assistantMsg.content = (assistantMsg.content ? assistantMsg.content + "\n\n" : "") + `*error: ${ev.error || "unknown error"}*`;
-            renderMessages();
+            rerenderIfActive();
           }
           else if (ev.type === "done") { if (ev.reply) assistantMsg.content = ev.reply; }
         } catch { /* skip malformed line */ }
@@ -475,11 +555,11 @@ async function send(text) {
       assistantMsg.content += `\n\n*error: ${e.message}*`;
     }
   } finally {
-    state.isGenerating = false;
-    state.abortController = null;
-    setGeneratingUI(false);
+    activeStreams.delete(chatId);
+    if (state.activeChatId === chatId) setGeneratingUI(false);
     saveChats();
-    renderMessages();
+    renderChatList();
+    rerenderIfActive();
   }
 }
 
@@ -534,12 +614,12 @@ function setupComposer(inputId, btnId) {
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (state.isGenerating) return;
+      if (isChatGenerating(state.activeChatId)) return;
       const v = input.value; input.value = ""; grow(); send(v);
     }
   });
   btn.addEventListener("click", () => {
-    if (state.isGenerating) { send(""); return; }
+    if (isChatGenerating(state.activeChatId)) { send(""); return; }
     const v = input.value; input.value = ""; grow(); send(v);
   });
 }
@@ -554,8 +634,9 @@ function openSettings() {
   $("settingsModal").classList.remove("hidden");
 }
 
-$("newSessionBtn").addEventListener("click", () => { newChat(); $("promptInput2").focus(); });
-$("newChatSideBtn").addEventListener("click", () => { newChat(); $("promptInput2").focus(); });
+$("newSessionBtn").addEventListener("click", newChat);
+$("newChatSideBtn").addEventListener("click", newChat);
+$("tabNewBtn").addEventListener("click", newChat);
 $("toggleSidebarBtn").addEventListener("click", () => {
   $("sidebar").classList.toggle("collapsed");
   $("toggleSidebarBtn").classList.toggle("active", !$("sidebar").classList.contains("collapsed"));
@@ -645,14 +726,13 @@ $("testBtn").addEventListener("click", async () => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (!$("settingsModal").classList.contains("hidden")) $("settingsModal").classList.add("hidden");
-    else if (state.isGenerating && state.abortController) state.abortController.abort();
+    else if (isChatGenerating(state.activeChatId)) activeStreams.get(state.activeChatId)?.abort();
   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
     e.preventDefault();
     $("sidebar").classList.toggle("collapsed");
   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") {
     e.preventDefault();
     newChat();
-    $("promptInput2").focus();
   }
 });
 
