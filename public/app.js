@@ -296,30 +296,6 @@ function renderChatList() {
       box.appendChild(row);
     }
   }
-  renderChatTabs();
-}
-
-function renderChatTabs() {
-  const box = $("chatTabs");
-  if (!box) return;
-  box.innerHTML = "";
-  for (const c of state.chats.slice(0, 12)) {
-    const running = isChatGenerating(c.id);
-    const tab = document.createElement("div");
-    tab.className = "chat-tab" + (c.id === state.activeChatId ? " active" : "");
-    tab.title = c.title || "New chat";
-    tab.innerHTML = `
-      ${running ? `<span class="spinner"></span>` : ""}
-      <span class="chat-tab-title">${esc(c.title || "New chat")}</span>
-      <button class="chat-tab-close" title="Close chat">×</button>
-    `;
-    tab.onclick = () => selectChat(c.id);
-    tab.querySelector(".chat-tab-close").onclick = (e) => {
-      e.stopPropagation();
-      deleteChat(c.id);
-    };
-    box.appendChild(tab);
-  }
 }
 
 function selectChat(chatId) {
@@ -732,7 +708,6 @@ function openSettings() {
 
 $("newSessionBtn").addEventListener("click", newChat);
 $("newChatSideBtn").addEventListener("click", newChat);
-$("tabNewBtn").addEventListener("click", newChat);
 $("toggleSidebarBtn").addEventListener("click", () => {
   $("sidebar").classList.toggle("collapsed");
   $("toggleSidebarBtn").classList.toggle("active", !$("sidebar").classList.contains("collapsed"));
