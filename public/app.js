@@ -108,6 +108,21 @@ function shortPath(p) {
   return parts.length <= 2 ? p : `.../${parts.slice(-2).join("/")}`;
 }
 
+function formatDuration(sec) {
+  if (sec < 60) return `${sec}s`;
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}m ${s}s`;
+}
+
+// Live 1s ticker so running tools update elapsed time & ETA smoothly
+setInterval(() => {
+  if (activeStreams.size === 0 || !state.activeChatId) return;
+  const chat = state.chats.find((c) => c.id === state.activeChatId);
+  if (!chat) return;
+  const hasRunningTool = chat.messages.some((m) => m.tools?.some((t) => t.running));
+  if (hasRunningTool) renderMessages();
+}, 1000);
 function folderName(p) {
   if (!p) return "No project";
   const parts = p.replace(/[\\/]+$/, "").split(/[\\/]/);
@@ -487,12 +502,35 @@ function renderMessages(forceScroll = false) {
         const item = document.createElement("div");
         item.className = "tool-item";
         const statusIcon = t.running ? `<span class="spinner"></span>` : `<span class="tick">${t.ok ? "✓" : "✗"}</span>`;
+        let rightLabel = `${t.durationMs}ms`;
+        let progHtml = "";
+        if (t.running) {
+          const elapsedSec = Math.max(0, Math.floor((Date.now() - (t.startedAt || Date.now())) / 1000));
+          const pct = typeof t.percent === "number" ? t.percent : null;
+          let etaText = "";
+          if (pct !== null && pct >= 5 && pct < 100 && elapsedSec >= 2) {
+            const etaSec = Math.max(1, Math.round((elapsedSec / pct) * (100 - pct)));
+            etaText = `~${formatDuration(etaSec)} left`;
+          }
+          rightLabel = pct !== null ? `${pct}% • ${formatDuration(elapsedSec)}` : `${formatDuration(elapsedSec)}`;
+          const barWidth = pct !== null ? Math.max(3, Math.min(100, pct)) : 12;
+          progHtml = `
+            <div class="tool-prog-wrap">
+              <div class="tool-prog-bar"><div class="tool-prog-fill" style="width:${barWidth}%"></div></div>
+              <div class="tool-prog-meta">
+                <span>${esc(t.stage || "Running...")}</span>
+                <span>${pct !== null ? `<span class="tool-prog-pct">${pct}%</span>` : ""}${etaText ? ` • ${etaText}` : ""} (${formatDuration(elapsedSec)})</span>
+              </div>
+            </div>
+          `;
+        }
         item.innerHTML = `
           <div class="tool-row ${t.ok || t.running ? "" : "err"}">
             ${statusIcon}
             <span class="tool-name">${esc(t.name)}</span>
-            <span class="tool-dur">${t.running ? "running..." : `${t.durationMs}ms`}</span>
+            <span class="tool-dur">${rightLabel}</span>
           </div>
+          ${progHtml}
           ${t.output ? `<div class="tool-out">${esc(String(t.output).slice(0, 2000))}</div>` : ""}
         `;
         if (t.output) {
@@ -517,8 +555,14 @@ async function loadMeta() {
     ]);
     state.projects = proj.projects || [];
     state.activeProject = proj.active || cfg.workingDirectory || "";
-    if (!state.endpoint) state.endpoint = cfg.defaultEndpoint;
-    if (!state.imageEndpoint && cfg.defaultImageEndpoint) state.imageEndpoint = cfg.defaultImageEndpoint;
+    if (cfg.defaultEndpoint && (!state.endpoint || state.endpoint === "http://localhost:11434")) {
+      state.endpoint = cfg.defaultEndpoint;
+      localStorage.setItem("supa_endpoint", state.endpoint);
+    }
+    if (cfg.defaultImageEndpoint) {
+      state.imageEndpoint = cfg.defaultImageEndpoint;
+      localStorage.setItem("supa_image_endpoint", state.imageEndpoint);
+    }
     if (!state.model) state.model = cfg.ollamaModel || "qwen3.6-35b";
     if (!localStorage.getItem("supa_permission_mode") && cfg.permissionMode) {
       state.permissionMode = cfg.permissionMode;
@@ -626,12 +670,20 @@ async function send(text, explicitChatId = null) {
           const ev = JSON.parse(line.slice(6));
           if (ev.type === "delta") { assistantMsg.content = ev.reply; rerenderIfActive(); }
           else if (ev.type === "tool_start") {
-            assistantMsg.tools.push({ id: ev.id, name: ev.name, ok: true, running: true, durationMs: 0, output: "" });
+            assistantMsg.tools.push({ id: ev.id, name: ev.name, ok: true, running: true, durationMs: 0, output: "", percent: null, stage: "Starting...", startedAt: Date.now() });
             rerenderIfActive();
+          }
+          else if (ev.type === "tool_progress") {
+            const t = assistantMsg.tools.find((x) => (ev.id && x.id === ev.id) || (x.name === ev.name && x.running));
+            if (t) {
+              if (typeof ev.percent === "number") t.percent = ev.percent;
+              if (typeof ev.stage === "string") t.stage = ev.stage;
+              rerenderIfActive();
+            }
           }
           else if (ev.type === "tool_end") {
             const t = assistantMsg.tools.find((x) => (ev.id && x.id === ev.id) || (x.name === ev.name && x.running));
-            if (t) { t.ok = ev.ok; t.running = false; t.durationMs = ev.durationMs; t.output = ev.output || ""; }
+            if (t) { t.ok = ev.ok; t.running = false; t.durationMs = ev.durationMs; t.output = ev.output || ""; t.percent = 100; }
             rerenderIfActive();
           }
           else if (ev.type === "permission_request") {
