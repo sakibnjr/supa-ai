@@ -172,6 +172,7 @@ async function streamSingleTurn(
 export interface CodingAgentOptions {
   permissionMode: PermissionMode;
   enableThinking: boolean;
+  enableTools?: boolean;
   systemPrompt?: string;
   history?: SessionMessage[];
   compactThreshold?: number;
@@ -241,8 +242,9 @@ export async function runCodingAgentStream(
   let lastThinking = "";
   let lastTokPerSec: number | null = null;
 
+  const useTools = options.enableTools !== false;
   for (let step = 0; step < MAX_AGENT_STEPS; step++) {
-    const toolsThisStep = step < MAX_AGENT_STEPS - 1 ? ALL_TOOLS : [];
+    const toolsThisStep = useTools && step < MAX_AGENT_STEPS - 1 ? ALL_TOOLS : [];
 
     const turn = await streamSingleTurn(
       endpoint, model, messages, options.enableThinking, toolsThisStep, startedAt,

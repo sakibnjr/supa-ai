@@ -400,10 +400,11 @@ export function createServer(): http.Server {
           await runCodingAgentStream(
             message,
             endpoint,
-            OLLAMA_MODEL,
+            cfg.model || OLLAMA_MODEL,
             {
               permissionMode,
               enableThinking: Boolean(body.enableThinking),
+              enableTools: body.enableTools !== false,
               systemPrompt: body.systemPrompt,
               history: Array.isArray(body.history)
                 ? body.history.map((m) => ({ role: m.role, content: String(m.content), timestamp: new Date().toISOString() }))

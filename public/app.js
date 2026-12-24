@@ -91,7 +91,9 @@ function newChat() {
   saveChats();
   showChat();
 }
-function saveChats() { localStorage.setItem("supa_chats_v3", JSON.stringify(state.chats.slice(0, 50))); }
+function saveChats() {
+  try { localStorage.setItem("supa_chats_v3", JSON.stringify(state.chats.slice(0, 50))); } catch { /* ignore quota errors */ }
+}
 function showChat() { $("emptyState").classList.add("hidden"); $("chatView").classList.remove("hidden"); renderMessages(); }
 
 function md(text) {
@@ -111,7 +113,9 @@ function renderMessages() {
   for (const m of chat.messages) {
     const div = document.createElement("div");
     div.className = "msg";
-    div.innerHTML = `<div class="msg-role ${m.role}">${m.role === "user" ? "you" : "supa"}</div><div class="msg-body">${md(m.content)}</div>`;
+    const isLastPending = state.isGenerating && m.role === "assistant" && !m.content && m === chat.messages[chat.messages.length - 1];
+    const bodyHtml = m.content ? md(m.content) : (isLastPending ? '<span style="color:var(--dim);font-style:italic">thinking...</span>' : "");
+    div.innerHTML = `<div class="msg-role ${m.role}">${m.role === "user" ? "you" : "supa"}</div><div class="msg-body">${bodyHtml}</div>`;
     box.appendChild(div);
     if (m.tools?.length) {
       const trace = document.createElement("div");
@@ -161,6 +165,11 @@ async function send(text) {
       }),
       signal: state.abortController.signal,
     });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => `HTTP ${res.status}`);
+      assistantMsg.content = `*error (${res.status}): ${errText}*`;
+      return;
+    }
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buf = "";
@@ -182,9 +191,13 @@ async function send(text) {
             renderMessages();
           }
           else if (ev.type === "permission_request") { showPermissionPrompt(ev); }
-          else if (ev.type === "done") { assistantMsg.content = ev.reply; }
+          else if (ev.type === "error") { assistantMsg.content = (assistantMsg.content ? assistantMsg.content + "\n\n" : "") + `*error: ${ev.error || "unknown error"}*`; renderMessages(); }
+          else if (ev.type === "done") { if (ev.reply) assistantMsg.content = ev.reply; }
         } catch { /* skip */ }
       }
+    }
+    if (!assistantMsg.content && assistantMsg.tools.length === 0) {
+      assistantMsg.content = "*no response from model*";
     }
   } catch (e) {
     if (e.name !== "AbortError") assistantMsg.content += `\n\n*error: ${e.message}*`;
