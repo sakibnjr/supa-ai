@@ -21,11 +21,68 @@ const state = {
   agentOn: localStorage.getItem("supa_agent_on") !== "false",
 };
 
-// Per-chat streaming controllers so multiple chats can run simultaneously
+// Per-chat streaming controllers & message queues so multiple chats run & queue independently
 const activeStreams = new Map(); // chatId -> AbortController
+const messageQueues = new Map(); // chatId -> string[]
 
 function isChatGenerating(chatId) {
   return Boolean(chatId && activeStreams.has(chatId));
+}
+
+function getQueue(chatId) {
+  if (!chatId) return [];
+  if (!messageQueues.has(chatId)) messageQueues.set(chatId, []);
+  return messageQueues.get(chatId);
+}
+
+function enqueueMessage(chatId, text) {
+  const q = getQueue(chatId);
+  q.push(text);
+  renderQueue();
+  toast(`Queued message (#${q.length})`, "ok");
+}
+
+function renderQueue() {
+  const panel = $("queuePanel");
+  if (!panel) return;
+  const chatId = state.activeChatId;
+  const q = chatId ? getQueue(chatId) : [];
+  if (!q.length) {
+    panel.classList.add("hidden");
+    return;
+  }
+  panel.classList.remove("hidden");
+  $("queueTitle").textContent = `QUEUED (${q.length})`;
+  const runBtn = $("queueRunBtn");
+  if (runBtn) runBtn.classList.toggle("hidden", isChatGenerating(chatId));
+
+  const list = $("queueList");
+  list.innerHTML = "";
+  q.forEach((msg, idx) => {
+    const row = document.createElement("div");
+    row.className = "queue-item";
+    row.innerHTML = `
+      <span class="queue-num">#${idx + 1}</span>
+      <span class="queue-text" title="${esc(msg)}">${esc(msg)}</span>
+      <div class="queue-item-actions">
+        <button class="queue-btn edit" title="Move back to input to edit">edit</button>
+        <button class="queue-btn del" title="Remove from queue">×</button>
+      </div>
+    `;
+    row.querySelector(".edit").onclick = () => {
+      const [removed] = q.splice(idx, 1);
+      const inp = $("promptInput2");
+      inp.value = removed;
+      inp.focus();
+      inp.dispatchEvent(new Event("input"));
+      renderQueue();
+    };
+    row.querySelector(".del").onclick = () => {
+      q.splice(idx, 1);
+      renderQueue();
+    };
+    list.appendChild(row);
+  });
 }
 
 function safeParse(raw, fallback) {
@@ -118,15 +175,21 @@ function syncModelLabels() {
 }
 
 function setGeneratingUI(active) {
-  ["sendBtn", "sendBtn2"].forEach((id) => {
-    const btn = $(id);
-    if (!btn) return;
-    btn.classList.toggle("stop", active);
-    btn.title = active ? "Stop generation (Esc)" : "Send (Enter)";
-    btn.innerHTML = active
-      ? `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="2"/></svg>`
-      : `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg>`;
-  });
+  const stopBtn2 = $("stopBtn2");
+  if (stopBtn2) stopBtn2.classList.toggle("hidden", !active);
+
+  const sendBtn2 = $("sendBtn2");
+  if (sendBtn2) {
+    sendBtn2.classList.toggle("queue-mode", active);
+    sendBtn2.title = active ? "Queue message (Enter)" : "Send (Enter)";
+  }
+  const input2 = $("promptInput2");
+  if (input2) {
+    input2.placeholder = active
+      ? "Type to queue next message... (Enter to queue)"
+      : "Follow up or describe the next task...";
+  }
+  renderQueue();
 }
 
 // ---------- Projects / workspace clarity ----------
@@ -277,6 +340,7 @@ function selectChat(chatId) {
 function deleteChat(chatId) {
   const ctrl = activeStreams.get(chatId);
   if (ctrl) { ctrl.abort(); activeStreams.delete(chatId); }
+  messageQueues.delete(chatId);
   state.chats = state.chats.filter((x) => x.id !== chatId);
   if (state.activeChatId === chatId) {
     if (state.chats.length > 0) {
@@ -446,33 +510,38 @@ async function checkHealth() {
   }
 }
 
-// ---------- Send / Stream (supports multiple parallel chats) ----------
-async function send(text) {
-  if (isChatGenerating(state.activeChatId)) {
-    const ctrl = activeStreams.get(state.activeChatId);
-    if (ctrl) ctrl.abort();
-    return;
-  }
-  if (!text.trim()) return;
-  if (!state.activeChatId || !state.chats.find((c) => c.id === state.activeChatId)) {
+// ---------- Send / Stream (supports parallel chats + per-chat message queue) ----------
+async function send(text, explicitChatId = null) {
+  const trimmed = String(text || "").trim();
+  if (!trimmed) return;
+
+  let chatId = explicitChatId || state.activeChatId;
+  if (!chatId || !state.chats.find((c) => c.id === chatId)) {
     const id = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    const chatObj = { id, title: text.slice(0, 40), messages: [], createdAt: Date.now() };
+    const chatObj = { id, title: trimmed.slice(0, 40), messages: [], createdAt: Date.now() };
     state.chats.unshift(chatObj);
     state.activeChatId = id;
+    chatId = id;
   }
-  const chat = state.chats.find((c) => c.id === state.activeChatId);
-  if (!chat) return;
-  const chatId = chat.id;
 
-  chat.messages.push({ role: "user", content: text });
-  if (chat.messages.length === 1) chat.title = text.slice(0, 40);
+  // If this chat is already generating, queue the message instead of blocking/aborting
+  if (isChatGenerating(chatId)) {
+    enqueueMessage(chatId, trimmed);
+    return;
+  }
+
+  const chat = state.chats.find((c) => c.id === chatId);
+  if (!chat) return;
+
+  chat.messages.push({ role: "user", content: trimmed });
+  if (chat.messages.length === 1) chat.title = trimmed.slice(0, 40);
   saveChats();
 
   const abortController = new AbortController();
   activeStreams.set(chatId, abortController);
-  setGeneratingUI(true);
+  if (state.activeChatId === chatId) setGeneratingUI(true);
   renderChatList();
-  showChat();
+  if (state.activeChatId === chatId) showChat();
 
   const assistantMsg = { role: "assistant", content: "", tools: [] };
   chat.messages.push(assistantMsg);
@@ -482,12 +551,13 @@ async function send(text) {
     if (state.activeChatId === chatId) renderMessages();
   };
 
+  let wasAborted = false;
   try {
     const res = await fetch("/api/coding/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        message: text,
+        message: trimmed,
         history: chat.messages.slice(0, -2).map((m) => ({ role: m.role, content: m.content })),
         endpoint: state.endpoint,
         imageEndpoint: state.imageEndpoint,
@@ -542,6 +612,7 @@ async function send(text) {
     }
   } catch (e) {
     if (e.name === "AbortError") {
+      wasAborted = true;
       if (!assistantMsg.content) assistantMsg.content = "*stopped*";
     } else {
       assistantMsg.content += `\n\n*error: ${e.message}*`;
@@ -552,6 +623,17 @@ async function send(text) {
     saveChats();
     renderChatList();
     rerenderIfActive();
+    renderQueue();
+
+    // Auto-dequeue next message if finished normally (not manually aborted)
+    if (!wasAborted && state.chats.some((c) => c.id === chatId)) {
+      const q = getQueue(chatId);
+      if (q.length > 0) {
+        const nextMsg = q.shift();
+        renderQueue();
+        if (nextMsg) setTimeout(() => send(nextMsg, chatId), 50);
+      }
+    }
   }
 }
 
@@ -603,18 +685,40 @@ function setupComposer(inputId, btnId) {
   const input = $(inputId), btn = $(btnId);
   const grow = () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 180) + "px"; };
   input.addEventListener("input", grow);
+  const submit = () => {
+    const v = input.value;
+    if (!v.trim()) return;
+    input.value = "";
+    grow();
+    send(v);
+  };
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (isChatGenerating(state.activeChatId)) return;
-      const v = input.value; input.value = ""; grow(); send(v);
+      submit();
     }
   });
-  btn.addEventListener("click", () => {
-    if (isChatGenerating(state.activeChatId)) { send(""); return; }
-    const v = input.value; input.value = ""; grow(); send(v);
-  });
+  btn.addEventListener("click", submit);
 }
+
+$("stopBtn2").addEventListener("click", () => {
+  if (isChatGenerating(state.activeChatId)) {
+    activeStreams.get(state.activeChatId)?.abort();
+  }
+});
+$("queueClearBtn").addEventListener("click", () => {
+  if (!state.activeChatId) return;
+  messageQueues.set(state.activeChatId, []);
+  renderQueue();
+  toast("Queue cleared", "ok");
+});
+$("queueRunBtn").addEventListener("click", () => {
+  if (!state.activeChatId || isChatGenerating(state.activeChatId)) return;
+  const q = getQueue(state.activeChatId);
+  const nextMsg = q.shift();
+  renderQueue();
+  if (nextMsg) send(nextMsg, state.activeChatId);
+});
 
 function openSettings() {
   $("endpointInput").value = state.endpoint || "";

@@ -298,7 +298,51 @@ body {
   display: flex; align-items: center; justify-content: center; transition: 0.14s;
 }
 .send:hover { filter: brightness(1.12); }
-.send.stop { background: var(--red); color: #0a0a0b; }
+.send.queue-mode { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent); }
+.stop-btn {
+  width: 32px; height: 32px; border-radius: 50%; border: none; cursor: pointer;
+  background: var(--red); color: #0a0a0b;
+  display: flex; align-items: center; justify-content: center; transition: 0.14s;
+}
+.stop-btn:hover { filter: brightness(1.12); }
+
+/* ═══ Queued messages panel ═══ */
+.queue-panel {
+  width: calc(100% - 32px); max-width: 720px; margin: 0 auto 8px;
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: 12px; overflow: hidden;
+}
+.queue-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 6px 12px; border-bottom: 1px solid var(--line-soft);
+  background: var(--panel-2);
+}
+.queue-title {
+  font-family: var(--mono); font-size: 10px; font-weight: 600;
+  letter-spacing: 0.08em; color: var(--accent);
+}
+.queue-head-actions { display: flex; align-items: center; gap: 4px; }
+.queue-list { display: flex; flex-direction: column; max-height: 140px; overflow-y: auto; }
+.queue-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 12px; border-bottom: 1px solid var(--line-soft);
+  font-size: 12.5px; color: var(--text);
+}
+.queue-item:last-child { border-bottom: none; }
+.queue-num {
+  font-family: var(--mono); font-size: 10.5px; color: var(--accent);
+  background: var(--accent-soft); padding: 1px 6px; border-radius: 5px; flex-shrink: 0;
+}
+.queue-text {
+  flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dim);
+}
+.queue-item-actions { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
+.queue-btn {
+  background: transparent; border: 1px solid transparent; color: var(--faint);
+  border-radius: 5px; padding: 2px 6px; font-size: 11px; font-family: var(--mono); cursor: pointer;
+}
+.queue-btn:hover { color: var(--text); background: var(--line); }
+.queue-btn.del:hover { color: var(--red); background: var(--red-soft); }
 
 /* ═══ Quick chips ═══ */
 .quick { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 720px; }

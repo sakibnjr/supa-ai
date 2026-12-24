@@ -159,8 +159,20 @@
 
           <div class="messages" id="messages"></div>
 
+          <!-- Queued messages strip -->
+          <div class="queue-panel hidden" id="queuePanel">
+            <div class="queue-head">
+              <span class="queue-title" id="queueTitle">QUEUED (0)</span>
+              <div class="queue-head-actions">
+                <button class="side-mini-btn hidden" id="queueRunBtn" title="Send next queued message">send next</button>
+                <button class="side-mini-btn" id="queueClearBtn" title="Clear all queued messages">clear all</button>
+              </div>
+            </div>
+            <div class="queue-list" id="queueList"></div>
+          </div>
+
           <div class="composer composer-bottom">
-            <textarea id="promptInput2" rows="1" placeholder="Follow up or describe the next task..." autocomplete="off"></textarea>
+            <textarea id="promptInput2" rows="1" placeholder="Follow up or queue next message... (Enter to send / queue)" autocomplete="off"></textarea>
             <div class="composer-bar">
               <div class="composer-left">
                 <button class="tool-chip active" id="agentToggle2" title="Toggle 37 coding/web tools">
@@ -175,6 +187,9 @@
               </div>
               <div class="composer-right">
                 <span class="model-tag" id="modelLabel2">qwen3.6-35b</span>
+                <button class="stop-btn hidden" id="stopBtn2" title="Stop generation (Esc)">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="2"/></svg>
+                </button>
                 <button class="send" id="sendBtn2" title="Send (Enter)">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
                 </button>
