@@ -52,9 +52,11 @@ const MIME_TYPES: Record<string, string> = {
 };
 
 function normalizeEndpoint(raw: string | null | undefined): string {
-  if (!raw || typeof raw !== "string") return DEFAULT_ENDPOINT_URL;
+  const cfgEndpoint = loadConfig().endpoint;
+  const fallback = (cfgEndpoint || DEFAULT_ENDPOINT_URL).trim().replace(/\/+$/, "");
+  if (!raw || typeof raw !== "string") return fallback;
   const trimmed = raw.trim().replace(/\/+$/, "");
-  if (!/^https?:\/\//i.test(trimmed)) return DEFAULT_ENDPOINT_URL;
+  if (!/^https?:\/\//i.test(trimmed)) return fallback;
   return trimmed;
 }
 
@@ -146,15 +148,45 @@ export function createServer(): http.Server {
     const url = new URL(req.url || "/", `http://${req.headers.host || `localhost:${PORT}`}`);
 
     if (method === "GET" && url.pathname === "/api/config") {
+      const cfg = loadConfig();
+      const effectiveEndpoint = (cfg.endpoint || DEFAULT_ENDPOINT_URL).trim().replace(/\/+$/, "");
+      const effectiveImageEndpoint = (cfg.imageEndpoint || getImageEndpoint() || "").trim().replace(/\/+$/, "");
+      if (effectiveImageEndpoint) setImageEndpoint(effectiveImageEndpoint);
       return sendJson(res, 200, {
-        defaultEndpoint: DEFAULT_ENDPOINT_URL,
-        defaultImageEndpoint: getImageEndpoint(),
+        defaultEndpoint: effectiveEndpoint,
+        defaultImageEndpoint: effectiveImageEndpoint,
         computeUnits: getComputeUnits(),
         modelName: "Qwen3.6-35B",
-        ollamaModel: OLLAMA_MODEL,
+        ollamaModel: cfg.model || OLLAMA_MODEL,
         backend: "ollama",
         toolCount: AGENT_TOOLS.length,
       });
+    }
+
+    if (method === "POST" && url.pathname === "/api/settings") {
+      const body = await readJsonBody<{
+        endpoint?: string;
+        imageEndpoint?: string;
+        model?: string;
+        userName?: string;
+      }>(req);
+      const patch: Partial<ReturnType<typeof loadConfig>> = {};
+      if (typeof body.endpoint === "string" && /^https?:\/\//i.test(body.endpoint.trim())) {
+        patch.endpoint = body.endpoint.trim().replace(/\/+$/, "");
+      }
+      if (typeof body.imageEndpoint === "string") {
+        const cleanedImg = body.imageEndpoint.trim().replace(/\/+$/, "");
+        patch.imageEndpoint = cleanedImg;
+        setImageEndpoint(cleanedImg);
+      }
+      if (typeof body.model === "string" && body.model.trim()) {
+        patch.model = body.model.trim();
+      }
+      if (typeof body.userName === "string" && body.userName.trim()) {
+        patch.userName = body.userName.trim().slice(0, 40);
+      }
+      const updated = saveConfig(patch);
+      return sendJson(res, 200, { ok: true, config: updated });
     }
 
     if (method === "GET" && url.pathname === "/api/colab-stats") {
@@ -338,10 +370,13 @@ export function createServer(): http.Server {
         if (!message) return sendJson(res, 400, { error: "Message is required" });
 
         const endpoint = normalizeEndpoint(body.endpoint);
-        if (typeof body.imageEndpoint === "string" && body.imageEndpoint.trim()) {
-          setImageEndpoint(body.imageEndpoint);
-        }
         const cfg = loadConfig();
+        const imgEndpoint = (typeof body.imageEndpoint === "string" && body.imageEndpoint.trim())
+          ? body.imageEndpoint
+          : cfg.imageEndpoint;
+        if (imgEndpoint && imgEndpoint.trim()) {
+          setImageEndpoint(imgEndpoint);
+        }
         const permissionMode = (body.permissionMode === "read-only" || body.permissionMode === "full" || body.permissionMode === "auto")
           ? body.permissionMode
           : cfg.permissionMode;

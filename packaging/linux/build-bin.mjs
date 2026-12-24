@@ -67,11 +67,10 @@ function buildSEA(entryFile, outName) {
 // TUI CLI binary
 buildSEA(path.join(ROOT, "dist", "cli.cjs"), "supa-ai");
 
-// Web UI binary (optional — defaults to local Ollama)
+// Web UI binary (reads ~/.config/supa-ai/config.json, falls back to ENDPOINT_URL / localhost:11434)
 const webEntry = path.join(OUT_DIR, "web-entry.cjs");
 fs.writeFileSync(webEntry,
   `process.env.PORT = process.env.PORT || "3003";\n` +
-  `if (!process.env.ENDPOINT_URL) process.env.ENDPOINT_URL = "http://localhost:11434";\n` +
   `require("../server.cjs");\n`
 );
 const webBundle = path.join(OUT_DIR, "web-bundle.cjs");

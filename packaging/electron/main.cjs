@@ -9,9 +9,7 @@ const fs = require("fs");
 
 const PORT = 3210;
 process.env.PORT = String(PORT);
-// Default to LOCAL Ollama for the desktop app (override via ~/.config/supa-ai/config.json or env)
-if (!process.env.ENDPOINT_URL) process.env.ENDPOINT_URL = "http://localhost:11434";
-if (!process.env.IMAGE_ENDPOINT_URL) process.env.IMAGE_ENDPOINT_URL = "";
+// Let ~/.config/supa-ai/config.json control ENDPOINT_URL / IMAGE_ENDPOINT_URL unless explicitly set via env
 
 app.setName("Supa AI");
 app.setAboutPanelOptions({

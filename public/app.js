@@ -60,6 +60,7 @@ async function loadMeta() {
     state.projects = proj.projects || [];
     state.activeProject = proj.active || "";
     if (!state.endpoint) state.endpoint = cfg.defaultEndpoint;
+    if (!state.imageEndpoint && cfg.defaultImageEndpoint) state.imageEndpoint = cfg.defaultImageEndpoint;
     if (!state.model) state.model = cfg.ollamaModel || "qwen3.6-35b";
     $("modelLabel").textContent = state.model.split("/").pop().split(":")[0];
     if (profile.userName) {
@@ -249,8 +250,15 @@ $("addProjectBtn").addEventListener("click", async () => {
   }
   if (p) { await api("/api/projects", { method: "POST", body: { path: p } }); await loadMeta(); }
 });
-$("contextBtn").addEventListener("click", () => $("settingsModal").classList.remove("hidden"));
-$("userBar").addEventListener("click", () => $("settingsModal").classList.remove("hidden"));
+function openSettings() {
+  $("endpointInput").value = state.endpoint || "";
+  $("modelInput").value = state.model || "";
+  $("imageEndpointInput").value = state.imageEndpoint || "";
+  $("userNameInput").value = state.userName || "";
+  $("settingsModal").classList.remove("hidden");
+}
+$("contextBtn").addEventListener("click", openSettings);
+$("userBar").addEventListener("click", openSettings);
 $("closeSettings").addEventListener("click", () => $("settingsModal").classList.add("hidden"));
 
 $("agentToggle").addEventListener("click", () => {
@@ -275,7 +283,15 @@ $("saveSettings").addEventListener("click", async () => {
   localStorage.setItem("supa_username", state.userName);
   if (state.userName) $("avatar").textContent = state.userName.slice(0, 1).toUpperCase();
   $("modelLabel").textContent = state.model.split("/").pop().split(":")[0];
-  await api("/api/profile", { method: "POST", body: { userName: state.userName } }).catch(() => {});
+  await api("/api/settings", {
+    method: "POST",
+    body: {
+      endpoint: state.endpoint,
+      model: state.model,
+      imageEndpoint: state.imageEndpoint,
+      userName: state.userName,
+    },
+  }).catch(() => {});
   $("settingsModal").classList.add("hidden");
   checkHealth();
 });

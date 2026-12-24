@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { saveMemory, recallMemory, deleteMemory } from "./memory.ts";
 import { listTasks, addTask, toggleTask, deleteTask } from "./tasks.ts";
 import { listPlans, createPlan, advancePlan, completePlan, deletePlan } from "./plans.ts";
+import { loadConfig } from "./config.ts";
 import type { Plan, ToolDefinition, ToolExecutionResult } from "./types.ts";
 
 const execFileAsync = promisify(execFile);
@@ -15,7 +16,7 @@ export const WORKSPACE_DIR = path.resolve(process.cwd(), "agent_workspace");
 export const IMAGES_DIR = path.join(WORKSPACE_DIR, "images");
 
 let activeImageEndpoint = (
-  process.env.IMAGE_ENDPOINT_URL || "https://psychological-threshold-planners-licensed.trycloudflare.com"
+  process.env.IMAGE_ENDPOINT_URL || loadConfig().imageEndpoint || ""
 ).replace(/\/+$/, "");
 
 let configuredComputeUnits = Number(process.env.COLAB_COMPUTE_UNITS || 0);
